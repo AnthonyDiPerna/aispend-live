@@ -443,6 +443,154 @@ h3 {
 .dot-codex { background: var(--cyan); }
 .dot-claude { background: var(--violet); }
 .dot-pi { background: var(--amber); }
+.dot-other { background: var(--muted); }
+
+/* Auto-Detection Capability Table */
+.cap-section .section-head {
+  max-width: 740px;
+}
+.cap-eyebrow {
+  margin: 0 0 10px;
+  font: 600 11px/1.3 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--mint);
+}
+.cap-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  scrollbar-width: thin;
+}
+.cap-table {
+  width: 100%;
+  min-width: 780px;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.cap-table thead th {
+  padding: 13px 15px;
+  text-align: left;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+  background: #0a0d12;
+  border-bottom: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+  white-space: nowrap;
+}
+.cap-table thead th:first-child { width: 19%; }
+.cap-table thead th:not(:first-child) { width: 20.25%; }
+.cap-table thead th:last-child { border-right: 0; }
+.cap-col-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.cap-table tbody tr {
+  transition: background 0.14s ease;
+}
+.cap-table tbody tr:hover {
+  background: rgba(255, 255, 255, 0.016);
+}
+.cap-table tbody th,
+.cap-table tbody td {
+  padding: 13px 15px;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.cap-table tbody tr:last-child th,
+.cap-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.cap-table tbody td:last-child {
+  border-right: 0;
+}
+.cap-table tbody th {
+  text-align: left;
+  font-weight: 600;
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.01);
+}
+.cap-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px 2px 6px;
+  margin-bottom: 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: #0a0d12;
+  color: var(--muted);
+  font: 550 11px/1.25 var(--mono);
+  white-space: nowrap;
+}
+.cap-badge::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--dim);
+  flex-shrink: 0;
+}
+.cap-badge.cap-auto {
+  border-color: rgba(74, 222, 128, 0.28);
+  background: rgba(74, 222, 128, 0.07);
+  color: var(--mint);
+}
+.cap-badge.cap-auto::before {
+  background: var(--mint);
+}
+.cap-badge.cap-included {
+  border-color: rgba(56, 189, 248, 0.26);
+  background: rgba(56, 189, 248, 0.06);
+  color: var(--cyan);
+}
+.cap-badge.cap-included::before {
+  background: var(--cyan);
+}
+.cap-badge.cap-custom {
+  border-color: var(--line-strong);
+  background: rgba(255, 255, 255, 0.025);
+  color: #cbd5e1;
+}
+.cap-badge.cap-custom::before {
+  background: var(--muted);
+}
+.cap-badge.cap-manual,
+.cap-badge.cap-optional {
+  border-color: var(--line);
+  background: transparent;
+  color: var(--muted);
+}
+.cap-badge.cap-manual::before,
+.cap-badge.cap-optional::before {
+  background: var(--dim);
+}
+.cap-desc {
+  display: block;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.cap-desc code {
+  color: #cbd5e1;
+  font-size: 11.5px;
+}
+.cap-note {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
 
 .state-tag {
   display: inline-flex;
@@ -1107,7 +1255,7 @@ footer {
 footer a { color: var(--muted); text-decoration: none; }
 footer a:hover { color: var(--ink); }
 
-button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible, summary:focus-visible {
+button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible, summary:focus-visible, .cap-table-wrap:focus-visible {
   outline: 2px solid var(--mint);
   outline-offset: 3px;
 }
@@ -1147,6 +1295,9 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
   .sim-status { white-space: normal; }
   .other-tools-card { padding: 14px 16px; }
   .other-tools-cmd { width: 100%; justify-content: space-between; }
+  .cap-table { min-width: 720px; }
+  .cap-table thead th, .cap-table tbody th, .cap-table tbody td { padding: 10px 12px; font-size: 12.5px; }
+  .cap-desc { font-size: 12px; }
   .demo-card { padding: 14px; }
   .demo-tab { padding: 0 11px; font-size: 12px; }
   .trend { gap: 4px; }

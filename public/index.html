@@ -7,7 +7,7 @@
   <meta name="description" content="AI Spend Live 0.7.2 load-balances work across Claude, Codex, Antigravity, and other tools locally — know when to push /swarm or /fast, when to step down, and never leave paid quota unspent.">
   <title>AI Spend Live — Get the most out of your AI subscriptions</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2307090c'/%3E%3Cpath d='M14 46V32h8v14m6 0V22h8v24m6 0V12h8v34' stroke='%234ade80' stroke-width='6'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="design.css?v=0.7.2">
+  <link rel="stylesheet" href="design.css?v=0.7.2-2">
 </head>
 <body>
   <div class="shell">
@@ -239,6 +239,147 @@
             <button class="copy-btn" type="button" data-copy="npm run check -- --custom custom-providers.json">Copy</button>
           </div>
         </aside>
+      </section>
+
+      <!-- Section: What It Auto-Detects Across Every Tool -->
+      <section class="section cap-section" id="capabilities" aria-labelledby="capabilitiesHeading">
+        <div class="section-head">
+          <div class="cap-eyebrow">WHY IT&rsquo;S USEFUL &middot; AUTO-DETECTED LOCALLY</div>
+          <h2 id="capabilitiesHeading">Know what resets, what&rsquo;s banked, and where to spend next.</h2>
+          <p>Reads your real provider limits and local logs directly &mdash; zero manual spreadsheets, zero cloud accounts, and transparent about what each provider exposes.</p>
+        </div>
+
+        <div class="cap-table-wrap" role="region" aria-label="Auto-detection capabilities by tool" tabindex="0">
+          <table class="cap-table">
+            <thead>
+              <tr>
+                <th scope="col">Capability</th>
+                <th scope="col"><span class="cap-col-head"><i class="dot dot-agy"></i> Antigravity (AGY)</span></th>
+                <th scope="col"><span class="cap-col-head"><i class="dot dot-codex"></i> Codex CLI</span></th>
+                <th scope="col"><span class="cap-col-head"><i class="dot dot-claude"></i> Claude Code</span></th>
+                <th scope="col"><span class="cap-col-head"><i class="dot dot-other"></i> Other tools</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Scheduled reset times</th>
+                <td>
+                  <span class="cap-badge cap-auto">Auto</span>
+                  <span class="cap-desc"><code>agy --print /usage</code>: Gemini &amp; Claude/GPT 5h + weekly</span>
+                </td>
+                <td>
+                  <span class="cap-badge cap-auto">Auto</span>
+                  <span class="cap-desc"><code>account/rateLimits/read</code> RPC + logs</span>
+                </td>
+                <td>
+                  <span class="cap-badge cap-auto">Auto</span>
+                  <span class="cap-desc"><code>~/.claude</code> OAuth: 5h, weekly, Fable/Opus/Sonnet</span>
+                </td>
+                <td>
+                  <span class="cap-badge cap-custom">Custom</span>
+                  <span class="cap-desc"><code>custom-providers.json</code> or script</span>
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">Refill confirmation</th>
+                <td>
+                  <span class="cap-badge cap-auto">Auto</span>
+                  <span class="cap-desc">Confirms real drop on poll; never trusts a clock alone</span>
+                </td>
+                <td>
+                  <span class="cap-badge cap-auto">Auto</span>
+                  <span class="cap-desc">Detects drop, including redeemed resets</span>
+                </td>
+                <td>
+                  <span class="cap-badge cap-auto">Auto</span>
+                  <span class="cap-desc">Confirms real drop on poll</span>
+                </td>
+                <td>
+                  <span class="cap-badge cap-manual">Manual</span>
+                  <span class="cap-desc">Refresh JSON or script</span>
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">Banked / extra resets</th>
+                <td>
+                  <span class="cap-badge cap-manual">Manual</span>
+                  <span class="cap-desc">Not exposed by CLI yet; enter in Guard</span>
+                </td>
+                <td>
+                  <span class="cap-badge cap-auto">Auto</span>
+                  <span class="cap-desc"><code>rateLimitResetCredits</code> count + expiry</span>
+                </td>
+                <td>
+                  <span class="cap-badge cap-manual">Manual</span>
+                  <span class="cap-desc">Not exposed by API yet; enter in Guard</span>
+                </td>
+                <td>
+                  <span class="cap-badge cap-optional">Optional</span>
+                  <span class="cap-desc">Manual entry in Guard</span>
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">Local token &amp; model logs</th>
+                <td>
+                  <span class="cap-badge cap-auto">Auto</span>
+                  <span class="cap-desc"><code>~/.gemini/antigravity-cli</code>, <code>/swarm</code> workers, effort</span>
+                </td>
+                <td>
+                  <span class="cap-badge cap-auto">Auto</span>
+                  <span class="cap-desc"><code>~/.codex</code> rollouts + SQLite, <code>/fast</code> &amp; effort</span>
+                </td>
+                <td>
+                  <span class="cap-badge cap-auto">Auto</span>
+                  <span class="cap-desc"><code>~/.claude/projects</code>, subagents, effort &amp; speed</span>
+                </td>
+                <td>
+                  <span class="cap-badge cap-custom">Import</span>
+                  <span class="cap-desc">Normalized JSON / JSONL via <code>AI_SPEND_IMPORT</code></span>
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">Live tuning advice</th>
+                <td>
+                  <span class="cap-badge cap-auto">Auto</span>
+                  <span class="cap-desc"><code>/swarm</code> sizing, separate Gemini &amp; Claude/GPT quotas, model mix, 5h burst</span>
+                </td>
+                <td>
+                  <span class="cap-badge cap-auto">Auto</span>
+                  <span class="cap-desc"><code>/fast</code> 2x/8x, effort, <code>272k</code> limit, banked reset timing</span>
+                </td>
+                <td>
+                  <span class="cap-badge cap-auto">Auto</span>
+                  <span class="cap-desc">Opus/Sonnet/Haiku split, subagent cap, <code>/clear</code>, cache TTL</span>
+                </td>
+                <td>
+                  <span class="cap-badge cap-auto">Auto</span>
+                  <span class="cap-desc">Load-balance order &amp; expiring-quota alerts</span>
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">Optional guardrails</th>
+                <td>
+                  <span class="cap-badge cap-optional">Optional</span>
+                  <span class="cap-desc">Pi Guard + native hooks</span>
+                </td>
+                <td>
+                  <span class="cap-badge cap-optional">Optional</span>
+                  <span class="cap-desc">Pi Guard + native hooks</span>
+                </td>
+                <td>
+                  <span class="cap-badge cap-optional">Optional</span>
+                  <span class="cap-desc">Pi Guard + native hooks</span>
+                </td>
+                <td>
+                  <span class="cap-badge cap-included">Included</span>
+                  <span class="cap-desc">Command Center &amp; <code>npm run check</code></span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p class="cap-note">Guard never redeems a banked reset automatically and never assumes a passed clock refilled your quota until a fresh provider reading confirms the drop.</p>
       </section>
 
       <!-- Section 2: Compact Live Snapshot + Interactive Simulator -->
