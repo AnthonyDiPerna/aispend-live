@@ -15,6 +15,7 @@ const {
   buildNativeRolePlan,
   recommendSurface,
   buildModeProfiles,
+  detectNewTopicHint,
 } = require('./guard-roles');
 const { analyzeTokenWaste } = require('./guard-waste');
 const { parseLaunchArgs, computeLaunchDecision, renderLaunchDecision } = require('./guard-launch');
@@ -416,6 +417,39 @@ async function run() {
     assert.ok(cleanSnap.optimizer.surfaceAdvice.recommended);
     assert.equal(cleanSnap.waste.efficiencyScore, 78);
     assert.ok(!/[A-Za-z]:\\/.test(JSON.stringify(cleanSnap)), 'sanitizeSnapshot strips any Windows paths');
+
+    // Topic-shift & heavy-context detector (detectNewTopicHint)
+    const priorAudioTurns = [
+      'fix the webgl audio spatializer buffer underrun in mixer.ts',
+      'adjust the lowpass filter cutoff resonance for footsteps',
+      'verify audio gain staging across menu transitions',
+    ];
+    const shifted = detectNewTopicHint({
+      promptText: 'design the postgres leaderboard migration schema and indexes',
+      priorUserTexts: priorAudioTurns,
+      contextTokens: 168000,
+      maxContextTokens: 80000,
+    });
+    assert.equal(shifted?.kind, 'new-topic');
+    assert.equal(shifted?.savedK, 164);
+    assert.match(shifted?.message || '', /Looks like a new convo.*\/guard-new.*~164k tokens\/turn/);
+
+    const continuationFollowUp = detectNewTopicHint({
+      promptText: 'if i do it for just the title screen does that change anything',
+      priorUserTexts: priorAudioTurns,
+      contextTokens: 52000,
+      maxContextTokens: 80000,
+    });
+    assert.equal(continuationFollowUp, null, 'anaphoric continuation below 80% ceiling does not falsely claim a new topic');
+
+    const heavyContinuation = detectNewTopicHint({
+      promptText: 'if i do it for just the title screen does that change anything',
+      priorUserTexts: priorAudioTurns,
+      contextTokens: 168000,
+      maxContextTokens: 80000,
+    });
+    assert.equal(heavyContinuation?.kind, 'heavy-context');
+    assert.match(heavyContinuation?.message || '', /~164k tokens\/turn/);
   }
 
   console.log('Autopilot, separate AGY quotas, role router, work profiles, load spreader, waste scorecard, smart launcher, and native coaching tests passed');

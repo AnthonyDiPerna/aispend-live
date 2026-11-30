@@ -606,6 +606,83 @@ function buildModeProfiles(byId, rolePlan, insights = null, reservePercent = 10)
   return { fast: fastRoute, swarm: swarmRoute, teamwork: teamworkRoute, goal: goalRoute };
 }
 
+const TOPIC_STOPWORDS = new Set([
+  'this', 'that', 'these', 'those', 'what', 'when', 'where', 'which', 'while', 'with', 'from', 'into',
+  'have', 'has', 'had', 'will', 'would', 'could', 'should', 'can', 'cant', 'cannot', 'does', 'dont',
+  'make', 'made', 'just', 'like', 'also', 'only', 'some', 'more', 'most', 'very', 'much', 'many',
+  'good', 'great', 'nice', 'okay', 'sure', 'yeah', 'please', 'thanks', 'thank', 'help', 'want', 'need',
+  'look', 'looks', 'check', 'update', 'change', 'changes', 'changed', 'work', 'working', 'works',
+  'file', 'files', 'code', 'repo', 'project', 'test', 'tests', 'run', 'running', 'build', 'using',
+  'about', 'there', 'their', 'they', 'them', 'then', 'than', 'here', 'your', 'ours', 'were', 'been',
+  'anything', 'something', 'everything', 'nothing', 'still', 'again', 'right', 'keep', 'same',
+]);
+
+function extractTopicTerms(text) {
+  return [...new Set(
+    String(text || '')
+      .toLowerCase()
+      .replace(/https?:\/\/\S+/g, ' ')
+      .split(/[^a-z0-9]+/)
+      .filter((w) => w.length >= 4 && !TOPIC_STOPWORDS.has(w) && !/^\d+$/.test(w))
+  )];
+}
+
+/**
+ * Pure local (<1ms, zero model tokens) detector for bloated threads & topic shifts.
+ * Suggests `/guard-new` with estimated per-turn token savings when a user appears to
+ * start a new conversation on a heavy thread.
+ */
+function detectNewTopicHint({
+  promptText = '',
+  priorUserTexts = [],
+  contextTokens = 0,
+  maxContextTokens = 120000,
+} = {}) {
+  const raw = String(promptText || '').trim();
+  if (!raw || raw.startsWith('/') || contextTokens < 40000) return null;
+
+  const savedTokens = Math.max(1000, Math.round(contextTokens - 4000));
+  const savedK = Math.max(1, Math.round(savedTokens / 1000));
+  const ctxK = Math.round(contextTokens / 1000);
+
+  const explicitShift = /\b(unrelated|different (?:question|task|bug|feature|topic|issue)|new (?:task|feature|topic|question)|switching gears|on another note|by the way|btw|next task|moving on|separate (?:question|task|issue))\b/i.test(raw);
+  const continuationCue = /^(?:ok(?:ay)?|yes|yeah|yep|no|nope|go|wait|and|but|so|also|still|now|then|if\s+i\s+do\s+it)\b|\b(?:do it|fix it|fix that|try again|same thing|what about that|change that|that error|this error|above|previous|instead)\b/i.test(raw);
+
+  const promptTerms = extractTopicTerms(raw);
+  const priorTerms = new Set((priorUserTexts || []).flatMap(extractTopicTerms));
+  const overlapCount = promptTerms.filter((t) => priorTerms.has(t)).length;
+
+  const looksNewTopic = explicitShift || (
+    !continuationCue &&
+    priorUserTexts.length >= 2 &&
+    priorTerms.size >= 4 &&
+    promptTerms.length >= 3 &&
+    overlapCount === 0
+  );
+
+  if (looksNewTopic) {
+    return {
+      kind: 'new-topic',
+      savedTokens,
+      savedK,
+      contextK: ctxK,
+      message: `Looks like a new convo on a ${ctxK}k-token thread — run /guard-new to start clean with a handoff and save ~${savedK}k tokens/turn (or /new for a blank chat).`,
+    };
+  }
+
+  if (contextTokens >= Math.max(65000, Math.round(maxContextTokens * 0.8))) {
+    return {
+      kind: 'heavy-context',
+      savedTokens,
+      savedK,
+      contextK: ctxK,
+      message: `Carrying ~${ctxK}k tokens/turn. At your next milestone, run /guard-new to keep a compact handoff and save ~${savedK}k tokens/turn.`,
+    };
+  }
+
+  return null;
+}
+
 module.exports = {
   WORK_PROFILES,
   TASK_ROLES,
@@ -621,4 +698,6 @@ module.exports = {
   buildNativeRolePlan,
   recommendSurface,
   buildModeProfiles,
+  extractTopicTerms,
+  detectNewTopicHint,
 };

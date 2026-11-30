@@ -7,16 +7,16 @@ const {createGuardServer}=require('./usage-guard-server');
 const cli=path.join(process.env.AI_SPEND_PI_RUNTIME || path.resolve(__dirname,'../.guard-runtime'),'node_modules','@earendil-works','pi-coding-agent','dist','bundle','cli.js');
 const extension=path.resolve(__dirname,'../integrations/pi/index.ts');
 const fixture=path.resolve(__dirname,'../integrations/pi/test-fixtures/fake-provider.ts');
-async function runCase(name,{used=20,loop=false,maxRequests=10,offline=false,compact=false,resume=false,storageFailure=false,api=false,apiEnabled=false,autoRecover=false,repairSuccess=false,activate=false,usageMode='strict',command='/guard'}={}) {
+async function runCase(name,{used=20,loop=false,maxRequests=10,offline=false,compact=false,resume=false,storageFailure=false,api=false,apiEnabled=false,autoRecover=false,repairSuccess=false,activate=false,guardNew=false,autoRollover=false,usageMode='strict',command='/guard'}={}) {
   if(process.env.AI_SPEND_TEST_CASES && !process.env.AI_SPEND_TEST_CASES.split(',').includes(name))return;
-  const rpc=compact || resume || autoRecover || activate;
+  const rpc=compact || resume || autoRecover || activate || guardNew || autoRollover;
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'guard-pi-'+name+'-'));
   const server=createGuardServer({stateDir:path.join(root,'state'),sync:false});
   const now=Date.now();
   server.guard.state().observations=[{provider:'claude',windowId:'weekly',windowMinutes:10080,usedPercent:used,resetAt:new Date(now+72*3600000).toISOString(),observedAt:new Date(now).toISOString(),source:'manual'}];
   server.guard.state().bindings={claude:{provider:'claude-code',model:'guard-fixture'}};
   server.guard.state().policy.maxRequestsPerTask=maxRequests;
-  server.guard.state().policy.autoFix=false; // these cases exercise the review-first pauses; auto-fix has its own HTTP test
+  server.guard.state().policy.autoFix=Boolean(autoRollover); // review-first pauses by default; autoRollover exercises automatic /guard-new rollover
   server.guard.state().policy.autoRecover=autoRecover;
   server.guard.state().policy.usageMode=usageMode;
   if(api){server.guard.state().bindings={api:{provider:'guard-api-fixture',model:'guard-fixture'}};Object.assign(server.guard.state().policy,{allowApiSpend:apiEnabled,apiDailyBudgetUsd:10,apiTaskBudgetUsd:10});}
@@ -30,7 +30,7 @@ async function runCase(name,{used=20,loop=false,maxRequests=10,offline=false,com
   try {
     const outcome=await new Promise((resolve,reject)=>{
       const child=spawn(process.execPath,[cli,'--mode',rpc?'rpc':'json','--no-session','--no-extensions','--no-skills','--no-prompt-templates','--no-themes','--no-context-files','--no-approve','-e',fixture,'-e',extension,'--model',activate?'claude-code/guard-fixture':'aispend/guard',...(rpc?[]:['-p','Complete the offline guard fixture.'])],{
-        cwd:root,windowsHide:true,env:{...process.env,PI_CODING_AGENT_DIR:agentDir,AI_SPEND_GUARD_URL:`http://127.0.0.1:${port}`,AI_SPEND_GUARD_ARTIFACTS:path.join(root,'output'),AI_SPEND_FIXTURE_COUNT:countFile,AI_SPEND_FIXTURE_LOOP:loop?'1':'0',AI_SPEND_FIXTURE_RECOVER:repairSuccess?'1':'0',AI_SPEND_FIXTURE_COMPACT:compact?'1':'0',AI_SPEND_FIXTURE_API:api?'1':'0'},stdio:[rpc?'pipe':'ignore','pipe','pipe']});
+        cwd:root,windowsHide:true,env:{...process.env,PI_CODING_AGENT_DIR:agentDir,AI_SPEND_GUARD_URL:`http://127.0.0.1:${port}`,AI_SPEND_GUARD_ARTIFACTS:path.join(root,'output'),AI_SPEND_FIXTURE_COUNT:countFile,AI_SPEND_FIXTURE_LOOP:loop?'1':'0',AI_SPEND_FIXTURE_RECOVER:repairSuccess?'1':'0',AI_SPEND_FIXTURE_COMPACT:compact?'1':'0',AI_SPEND_FIXTURE_STUCK_COMPACT:autoRollover?'1':'0',AI_SPEND_FIXTURE_API:api?'1':'0'},stdio:[rpc?'pipe':'ignore','pipe','pipe']});
       let output='',errors='',buffer='';child.stdout.on('data',data=>{
         output+=data;buffer+=data;
         while(buffer.includes('\n')){const end=buffer.indexOf('\n'),line=buffer.slice(0,end);buffer=buffer.slice(end+1);if(!rpc)continue;
@@ -42,8 +42,11 @@ async function runCase(name,{used=20,loop=false,maxRequests=10,offline=false,com
               assert.equal(event.data.model.provider,'aispend','physical selection must stay guarded');
               child.stdin.write(JSON.stringify({id:'run',type:'prompt',message:'Complete the offline guard fixture.'})+'\n');
             }
-            const target=resume||activate?1:autoRecover?Math.min(4,maxRequests):10;
-            if((event.type==='agent_settled' && count>=target) || (event.type==='compaction_end' && event.errorMessage))child.stdin.end();
+            if(guardNew && event.type==='agent_settled' && count===1){
+              child.stdin.write(JSON.stringify({id:'gnew',type:'prompt',message:'/guard-new Complete the offline guard fixture.'})+'\n');
+            }
+            const target=resume||activate?1:guardNew||autoRollover?2:autoRecover?Math.min(4,maxRequests):10;
+            if((event.type==='agent_settled' && count>=target) || (!autoRollover && event.type==='compaction_end' && event.errorMessage))child.stdin.end();
           }catch{}
         }
       });child.stderr.on('data',data=>errors+=data);
@@ -73,6 +76,16 @@ async function runCase(name,{used=20,loop=false,maxRequests=10,offline=false,com
       if(repairSuccess)assert(outcome.output.includes('Guard fixture completed.'),diagnostic);
     }
     if(activate){assert.equal(count,1,diagnostic);assert(server.guard.state().policy.autoTune);assert(server.guard.state().policy.autoRecover);if(command==='/guard max')assert.equal(server.guard.state().policy.usageMode,'max');}
+    if(guardNew){
+      assert.equal(count,2,diagnostic);
+      assert.ok(outcome.output.includes('Fresh session ready'),diagnostic);
+      assert.ok(!outcome.output.includes('ctx is stale') && !outcome.errors.includes('ctx is stale'),'guard-new must use withSession without stale ctx errors: '+diagnostic);
+    }
+    if(autoRollover){
+      assert.equal(count,2,diagnostic);
+      assert.ok(outcome.output.includes('auto-started a fresh handoff session'),diagnostic);
+      assert.ok(!outcome.output.includes('ctx is stale') && !outcome.errors.includes('ctx is stale'),'auto-rollover must not trigger stale ctx errors: '+diagnostic);
+    }
     console.log(`Pi runtime ${name}: ${count} fixture requests; passed`);
   } finally {
     if(!offline)await new Promise(resolve=>server.close(resolve));
@@ -80,4 +93,4 @@ async function runCase(name,{used=20,loop=false,maxRequests=10,offline=false,com
     if(resolved.startsWith(temp) && path.basename(resolved).startsWith('guard-pi-'))fs.rmSync(resolved,{recursive:true,force:true,maxRetries:10,retryDelay:100});
   }
 }
-(async()=>{await runCase('happy');await runCase('reserve',{used:95});await runCase('offline',{offline:true});await runCase('loop',{loop:true});await runCase('budget',{loop:true,maxRequests:1});await runCase('compact',{compact:true});await runCase('storage',{loop:true,storageFailure:true});await runCase('auto-resume',{resume:true,used:95});await runCase('api-off',{api:true});await runCase('api-on',{api:true,apiEnabled:true});await runCase('repair',{loop:true,autoRecover:true,repairSuccess:true});await runCase('repair-exhausted',{loop:true,autoRecover:true});await runCase('repair-budget',{loop:true,autoRecover:true,maxRequests:3});await runCase('activate',{activate:true});await runCase('continuous-low',{used:95,usageMode:'continuous'});await runCase('preserve-low',{used:95,usageMode:'preserve'});await runCase('exhausted',{used:100,usageMode:'max'});await runCase('activate-max',{used:95,activate:true,command:'/guard max'});})().catch(error=>{console.error(error);process.exitCode=1;});
+(async()=>{await runCase('happy');await runCase('reserve',{used:95});await runCase('offline',{offline:true});await runCase('loop',{loop:true});await runCase('budget',{loop:true,maxRequests:1});await runCase('compact',{compact:true});await runCase('storage',{loop:true,storageFailure:true});await runCase('auto-resume',{resume:true,used:95});await runCase('api-off',{api:true});await runCase('api-on',{api:true,apiEnabled:true});await runCase('repair',{loop:true,autoRecover:true,repairSuccess:true});await runCase('repair-exhausted',{loop:true,autoRecover:true});await runCase('repair-budget',{loop:true,autoRecover:true,maxRequests:3});await runCase('activate',{activate:true});await runCase('continuous-low',{used:95,usageMode:'continuous'});await runCase('preserve-low',{used:95,usageMode:'preserve'});await runCase('exhausted',{used:100,usageMode:'max'});await runCase('activate-max',{used:95,activate:true,command:'/guard max'});await runCase('guard-new',{guardNew:true});await runCase('auto-rollover',{autoRollover:true});})().catch(error=>{console.error(error);process.exitCode=1;});

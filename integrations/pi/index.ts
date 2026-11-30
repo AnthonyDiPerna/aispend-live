@@ -12,7 +12,7 @@ const {trimToolOutput, signature, DEFAULT_POLICY} = require('../../tools/usage-g
 const {codexObservations} = require('../../tools/usage-guard-server.js');
 const {buildHandoff,readHandoff} = require('../../tools/guard-handoff.js');
 const {parseProviderRejection} = require('../../tools/guard-rejection.js');
-const {classifyTaskRole, WORK_PROFILES} = require('../../tools/guard-roles.js');
+const {classifyTaskRole, detectNewTopicHint, WORK_PROFILES} = require('../../tools/guard-roles.js');
 
 // Local CLI bridges (official Claude bridge, agy acp bridge) run on the login the
 // CLI already holds; Pi has no OAuth token for them, so group them by provider id.
@@ -42,6 +42,11 @@ export default function guard(pi: ExtensionAPI) {
   // A bridge reply that is only a quota refusal: re-route and re-send the instruction, a few times at most.
   let rerouteNote:string|undefined, rerouteCount=0;
   let contextWarned=false;
+  let pendingAutoRollover=false;
+  let autoRolloverResumePrompt='', autoRolloverSavedK=0, autoRolloverPrevK=0;
+  let windowedHandoffText:string|undefined;
+  let lastUserPrompt='';
+  let lastHeavyHintAt=0;
   let watcher:ReturnType<typeof setInterval>|undefined;
   let guardArmed=false,restoringModel=false,pendingRepair=false,lastOperation='';
   const blockedOperations=new Set<string>();
@@ -225,6 +230,7 @@ export default function guard(pi: ExtensionAPI) {
     disposed=false;
     waitingForAllowance=false;repeatedTools=0;lastTool='';currentGroup=undefined;lastHandoff=undefined;
     pendingCompact=false;compactedThisRun=false;localFailure=undefined;
+    pendingAutoRollover=false;windowedHandoffText=undefined;lastUserPrompt='';lastHeavyHintAt=0;
     pendingRepair=false;lastOperation='';blockedOperations.clear();guardArmed=isGuard(ctx);
     for(const entry of ctx.sessionManager.getBranch() as any[]){
       if(entry.type==='custom' && entry.customType==='aispend.guard-blocks'){blockedOperations.clear();for(const op of entry.data?.operations||[])blockedOperations.add(op);}
@@ -267,10 +273,19 @@ export default function guard(pi: ExtensionAPI) {
     ctx.ui.notify('Guard remains active. Subscription model choices update the preference; requests still pass the budget checks. /guard-unlock permits direct model selection.','info');
   });
   pi.on('session_shutdown',async()=>{disposed=true;if(watcher)clearInterval(watcher);watcher=undefined;waitingForAllowance=false;});
-  pi.on('before_agent_start',async(_event,ctx)=>{
+  pi.on('context',async(event,ctx)=>{
+    if(!isGuard(ctx) || !windowedHandoffText)return;
+    // Fallback windowing for headless/non-UI runs when compaction still stays above the ceiling.
+    const tail=event.messages.slice(-4);
+    return {messages:[{role:'user',content:[{type:'text',text:windowedHandoffText}],timestamp:Date.now()} as any,...tail]};
+  });
+  pi.on('before_agent_start',async(event:any,ctx)=>{
     if(!isGuard(ctx)) return;
+    if(event.messageType==='user' && typeof event.prompt==='string' && event.prompt.trim() && !event.prompt.startsWith('Guard automatic') && !event.prompt.startsWith('Continue the existing task') && !event.prompt.startsWith('Resume the unfinished task')){
+      lastUserPrompt=event.prompt.trim();
+    }
     // A model can read this tiny stable instruction once; no per-turn context injection.
-    return {systemPrompt:`${_event.systemPrompt}\n\nUse bounded tool output and focused checks. Preserve a concise task handoff when changing milestones. Do not spawn additional agents unless the user explicitly requests them. AI Spend Guard enforces a finite request budget; avoid repeated no-progress checks.`};
+    return {systemPrompt:`${event.systemPrompt}\n\nUse bounded tool output and focused checks. Preserve a concise task handoff when changing milestones. Do not spawn additional agents unless the user explicitly requests them. AI Spend Guard enforces a finite request budget; avoid repeated no-progress checks.`};
   });
 
   pi.registerVirtualModel({
@@ -283,7 +298,8 @@ export default function guard(pi: ExtensionAPI) {
       const models=available(ctx);
       const previous=request.failed?.model || request.previous?.model;
       const current=previous ? modelGroup(ctx,previous) : currentGroup;
-      const ctxTok=request.reason==='direct'?0:ctx.getContextUsage()?.tokens || 0;
+      const rawCtxTok=ctx.getContextUsage()?.tokens || 0;
+      const ctxTok=request.reason==='direct'?0:(windowedHandoffText?Math.min(rawCtxTok,Math.round(windowedHandoffText.length/4)+6000):rawCtxTok);
       const preflightBody={
         taskId,currentProvider:current,continuation:request.reason!=='user',
         availableProviders:[...new Set(models.map(model=>modelGroup(ctx,model)))],
@@ -305,9 +321,20 @@ export default function guard(pi: ExtensionAPI) {
       if(decision.autoFixNote)ctx.ui.notify(decision.autoFixNote,'info');
       if(decision.contextAdvisory && !contextWarned){contextWarned=true;ctx.ui.notify(decision.contextAdvisory,'warning');}
       if(decision.action==='compact') {
-        pendingCompact=!compactedThisRun;
-      void api('/api/learning',{action:'lesson',code:'context-stuck',taskId}).catch(()=>{});
-        checkpoint(ctx,pendingCompact?'Compacting at the context ceiling':'Context remains above the ceiling after compaction');
+        if(!compactedThisRun){
+          pendingCompact=true;
+          checkpoint(ctx,'Compacting at the context ceiling');
+          throw new Error('AI Spend Guard billing guard paused for a context checkpoint.');
+        }
+        void api('/api/learning',{action:'lesson',code:'context-stuck',taskId}).catch(()=>{});
+        if(policy.autoFix!==false){
+          pendingAutoRollover=true;
+          autoRolloverPrevK=Math.round(ctxTok/1000);
+          autoRolloverSavedK=Math.max(1,Math.round((ctxTok-4000)/1000));
+          autoRolloverResumePrompt=lastUserPrompt || 'Continue the unfinished task from the saved handoff checkpoint. Preserve the original scope and acceptance criteria.';
+          throw new Error(`Guard: Context stayed at ~${autoRolloverPrevK}k after compaction — auto-starting a fresh handoff session to save ~${autoRolloverSavedK}k tokens/turn...`);
+        }
+        checkpoint(ctx,'Context remains above the ceiling after compaction');
         throw new Error('AI Spend Guard billing guard paused for a context checkpoint.');
       }
       if(decision.action==='pause') {
@@ -436,6 +463,21 @@ export default function guard(pi: ExtensionAPI) {
       }catch{localFailure='Recovery could not be authorized. The saved handoff is intact.';ctx.ui.notify(localFailure,'warning');}
       return;
     }
+    if(pendingAutoRollover && isGuard(ctx)){
+      pendingAutoRollover=false;
+      const resumeMsg=autoRolloverResumePrompt || lastUserPrompt || 'Continue the unfinished task from the saved handoff checkpoint. Preserve the original scope and acceptance criteria.';
+      if(ctx.hasUI){
+        pi.sendUserMessage('/guard-new --auto',{expandPromptTemplates:true});
+        return;
+      }
+      try{
+        const saved=saveHandoff(ctx,'Auto-windowed context after compaction stayed above ceiling');
+        void impact('handoff').catch(()=>{});
+        windowedHandoffText=saved.text;
+        pi.sendUserMessage(resumeMsg);
+      }catch{}
+      return;
+    }
     if(!pendingCompact || !isGuard(ctx))return;
     pendingCompact=false;compactedThisRun=true;
     if(localFailure || !checkpoint(ctx,'Automatic context checkpoint'))return;
@@ -448,10 +490,32 @@ export default function guard(pi: ExtensionAPI) {
         void complete(0).then(async()=>{
           const afterTokens=ctx.getContextUsage()?.tokens;
           await impact('compact',typeof beforeTokens==='number' && typeof afterTokens==='number'?{beforeTokens,afterTokens}:{});
+          if(typeof afterTokens==='number' && afterTokens>policy.maxContextTokens && policy.autoFix!==false){
+            autoRolloverPrevK=Math.round(afterTokens/1000);
+            autoRolloverSavedK=Math.max(1,Math.round((afterTokens-4000)/1000));
+            autoRolloverResumePrompt=lastUserPrompt || 'Continue the existing task from the saved handoff checkpoint. Keep the current scope and acceptance criteria.';
+            if(ctx.hasUI){
+              setImmediate(()=>{if(!disposed)pi.sendUserMessage('/guard-new --auto',{expandPromptTemplates:true});});
+              return;
+            }
+            try{windowedHandoffText=saveHandoff(ctx,'Windowed handoff after compaction remained above ceiling').text;}catch{}
+          }
           pi.sendUserMessage('Continue the existing task from the compacted checkpoint. Keep the current scope and acceptance criteria.');
         }).catch(()=>{localFailure='Compaction accounting was not acknowledged. Check the controller before resuming.';});
       },
-      onError:()=>{if(disposed)return;void complete(0,true).catch(()=>{});ctx.ui.notify('Compaction could not complete. The saved session is intact; refresh the budget before resuming.','warning');},
+      onError:()=>{
+        if(disposed)return;
+        void complete(0,true).catch(()=>{});
+        if(policy.autoFix!==false && ctx.hasUI){
+          const curTok=ctx.getContextUsage()?.tokens||policy.maxContextTokens;
+          autoRolloverPrevK=Math.round(curTok/1000);
+          autoRolloverSavedK=Math.max(1,Math.round((curTok-4000)/1000));
+          autoRolloverResumePrompt=lastUserPrompt || 'Continue the existing task from the saved handoff checkpoint. Keep the current scope and acceptance criteria.';
+          setImmediate(()=>{if(!disposed)pi.sendUserMessage('/guard-new --auto',{expandPromptTemplates:true});});
+          return;
+        }
+        ctx.ui.notify('Compaction could not complete. The saved session is intact; refresh the budget before resuming.','warning');
+      },
     });
   });
   async function runCheckIn(ctx:ExtensionContext){
@@ -683,6 +747,39 @@ export default function guard(pi: ExtensionAPI) {
       const rule=directive?{provider:directive[0],model:directive[1],match:inline![0].trim()}:matchRule(event.text);
       if(rule && (taskRule?.provider!==rule.provider || taskRule?.model!==rule.model)){taskRule=rule;ctx.ui.notify(`Rule "${rule.match}": routing this task to ${ORDER_LABELS[rule.provider]}${rule.model?' ('+rule.model+')':''}.`,'info');}
       if(pinnedRole==='auto'){currentRole=classifyTaskRole({text:event.text,workProfile:policy.workProfile}).role;}
+      lastUserPrompt=event.text.trim();
+      const ctxTok=ctx.getContextUsage()?.tokens || 0;
+      if(isGuard(ctx) && ctxTok>policy.maxContextTokens && compactedThisRun && policy.autoFix!==false && ctx.hasUI){
+        // Thread already attempted compaction and is still above the ceiling: roll cleanly into /guard-new before hitting any error!
+        autoRolloverPrevK=Math.round(ctxTok/1000);
+        autoRolloverSavedK=Math.max(1,Math.round((ctxTok-4000)/1000));
+        autoRolloverResumePrompt=event.text.trim();
+        pi.sendUserMessage('/guard-new --auto',{expandPromptTemplates:true});
+        return {action:'handled'};
+      }
+      if(isGuard(ctx) && ctxTok>=40000 && ctx.hasUI){
+        try{
+          const branch=ctx.sessionManager.getBranch() as any[];
+          const priorUserTexts=branch
+            .filter(e=>e?.type==='message' && e.message?.role==='user')
+            .slice(-6)
+            .map(e=>(Array.isArray(e.message.content)?e.message.content.filter((b:any)=>b?.type==='text').map((b:any)=>b.text||'').join(' '):String(e.message.content||'')).slice(0,500))
+            .filter(Boolean);
+          const hint=detectNewTopicHint({
+            promptText:event.text,
+            priorUserTexts,
+            contextTokens:ctxTok,
+            maxContextTokens:policy.maxContextTokens,
+          });
+          if(hint?.kind==='new-topic'){
+            ctx.ui.notify(hint.message,'info');
+            lastHeavyHintAt=Date.now();
+          }else if(hint?.kind==='heavy-context' && Date.now()-lastHeavyHintAt>=10*60000){
+            ctx.ui.notify(hint.message,'info');
+            lastHeavyHintAt=Date.now();
+          }
+        }catch{}
+      }
       return {action:'continue'};
     }
     try{await setOrder(order,'Set from your message without a model call. ',ctx);}
@@ -711,17 +808,24 @@ export default function guard(pi: ExtensionAPI) {
   const age=(ms:number)=>{const h=(Date.now()-ms)/3600000;return h<1?Math.max(1,Math.round(h*60))+'m ago':h<48?Math.round(h)+'h ago':Math.round(h/24)+'d ago';};
   pi.registerCommand('guard-start',{
     description:'Continue from a saved checkpoint: lists recent handoffs (newest per task) and opens a fresh session from the one you pick',
-    handler:async(_args,ctx)=>{await ctx.waitForIdle();try{
-      const points=blastOffPoints();
-      if(!points.length){ctx.ui.notify('No saved handoffs yet. Guard writes one at every pause, and /guard-handoff saves one on demand.','info');return;}
-      if(!ctx.hasUI)throw Error('Pick interactively, or /guard-import <file>');
-      const labels=points.map(p=>`${age(p.savedAt)} · ${p.goal}${p.reason?' · paused: '+p.reason:''}`);
-      const choice=await ctx.ui.select('Continue from which checkpoint?',labels);
-      if(!choice)return;
-      const point=points[labels.indexOf(choice)];
-      const text=readHandoff(point.file);waitingForAllowance=false;
-      await ctx.newSession({setup:async manager=>{manager.appendMessage({role:'user',content:[{type:'text',text}],timestamp:Date.now()});},withSession:async fresh=>{fresh.ui.notify(`Blast-off from a checkpoint saved ${age(point.savedAt)}. Review the excerpts, then send your next instruction through Guard. No model call was made.`,'info');}});
-    }catch(error:any){ctx.ui.notify(error.message||'Could not open the checkpoint. The current session is intact.','error');}},
+    handler:async(_args,ctx)=>{await ctx.waitForIdle();
+      let point:{file:string,savedAt:number}|undefined,text='';
+      try{
+        const points=blastOffPoints();
+        if(!points.length){ctx.ui.notify('No saved handoffs yet. Guard writes one at every pause, and /guard-handoff saves one on demand.','info');return;}
+        if(!ctx.hasUI)throw Error('Pick interactively, or /guard-import <file>');
+        const labels=points.map(p=>`${age(p.savedAt)} · ${p.goal}${p.reason?' · paused: '+p.reason:''}`);
+        const choice=await ctx.ui.select('Continue from which checkpoint?',labels);
+        if(!choice)return;
+        point=points[labels.indexOf(choice)];
+        text=readHandoff(point.file);
+      }catch(error:any){ctx.ui.notify(error.message||'Could not open the checkpoint. The current session is intact.','error');return;}
+      waitingForAllowance=false;
+      const savedAgo=age(point.savedAt);
+      try{
+        await ctx.newSession({setup:async manager=>{manager.appendMessage({role:'user',content:[{type:'text',text}],timestamp:Date.now()});},withSession:async fresh=>{fresh.ui.notify(`Blast-off from a checkpoint saved ${savedAgo}. Review the excerpts, then send your next instruction through Guard. No model call was made.`,'info');}});
+      }catch(error:any){try{ctx.ui.notify(error.message||'Could not open the checkpoint.','error');}catch{}}
+    },
   });
   async function setWindows(n:number,ctx:ExtensionContext){
     if(!Number.isInteger(n) || n<1 || n>8)throw Error('Choose 1 to 8 concurrent guarded requests');
@@ -773,11 +877,55 @@ export default function guard(pi: ExtensionAPI) {
   });
   pi.registerCommand('guard-import',{
     description:'Start fresh from a local Claude/Codex Markdown or text handoff without a model call',
-    handler:async(args,ctx)=>{await ctx.waitForIdle();try{const file=resolve(ctx.cwd,args.trim().replace(/^"(.*)"$/,'$1'));const text=readHandoff(file);waitingForAllowance=false;await ctx.newSession({setup:async manager=>{manager.appendMessage({role:'user',content:[{type:'text',text}],timestamp:Date.now()});},withSession:async fresh=>{fresh.ui.notify('Imported bounded handoff into a fresh session. Original session and file preserved. Review it, then send your next instruction through Guard. No model call was made.','info');}});}catch(error:any){ctx.ui.notify(error.message || 'Could not import the handoff. The original session is intact.','error');}},
+    handler:async(args,ctx)=>{await ctx.waitForIdle();
+      let text='';
+      try{const file=resolve(ctx.cwd,args.trim().replace(/^"(.*)"$/,'$1'));text=readHandoff(file);}
+      catch(error:any){ctx.ui.notify(error.message || 'Could not import the handoff. The original session is intact.','error');return;}
+      waitingForAllowance=false;
+      try{
+        await ctx.newSession({setup:async manager=>{manager.appendMessage({role:'user',content:[{type:'text',text}],timestamp:Date.now()});},withSession:async fresh=>{fresh.ui.notify('Imported bounded handoff into a fresh session. Original session and file preserved. Review it, then send your next instruction through Guard. No model call was made.','info');}});
+      }catch(error:any){try{ctx.ui.notify(error.message || 'Could not import the handoff.','error');}catch{}}
+    },
   });
   pi.registerCommand('guard-new',{
-    description:'Start a fresh session with a bounded local handoff; preserve the original session',
-    handler:async(_args,ctx)=>{await ctx.waitForIdle();try{const saved=saveHandoff(ctx,'User requested a fresh session');waitingForAllowance=false;const result=await ctx.newSession({setup:async manager=>{manager.appendMessage({role:'user',content:[{type:'text',text:saved.text}],timestamp:Date.now()});}});if(!result.cancelled)ctx.ui.notify(`Fresh session prepared from ${saved.file}. Original session preserved. Review the handoff and send your next instruction; no model request has started.`,'info');}catch{ctx.ui.notify('Could not start a fresh session. The original session is intact.','error');}},
+    description:'Start a fresh session with a bounded local handoff (optional: /guard-new <next instruction>); preserves the original session',
+    handler:async(args,ctx)=>{
+      await ctx.waitForIdle();
+      const rawArg=(args||'').trim();
+      const isAuto=rawArg==='--auto';
+      const resumePrompt=isAuto?autoRolloverResumePrompt:rawArg;
+      const prevK=isAuto?autoRolloverPrevK:Math.round((ctx.getContextUsage()?.tokens||0)/1000);
+      const savedK=isAuto?autoRolloverSavedK:Math.max(0,prevK-4);
+      autoRolloverResumePrompt='';autoRolloverPrevK=0;autoRolloverSavedK=0;
+      let saved:{file:string,text:string};
+      try{
+        saved=saveHandoff(ctx,isAuto?'Auto-rolled into a fresh session at context ceiling':'User requested a fresh session');
+        void impact('handoff').catch(()=>{});
+      }catch{
+        ctx.ui.notify('Could not save a handoff. The original session is intact.','error');
+        return;
+      }
+      waitingForAllowance=false;
+      try{
+        await ctx.newSession({
+          setup:async manager=>{
+            manager.appendMessage({role:'user',content:[{type:'text',text:saved.text}],timestamp:Date.now()});
+          },
+          withSession:async fresh=>{
+            const saveNote=savedK>=10?` (saving ~${savedK}k tokens/turn)`:'';
+            const msg=isAuto
+              ?`Guard: Context stayed at ~${prevK}k after compaction — auto-started a fresh handoff session${saveNote} from ${saved.file}. Original session preserved; continuing your request...`
+              :`Fresh session ready${saveNote} from ${saved.file} (original session preserved).${resumePrompt?' Running your instruction...':' Send your next instruction through Guard.'}`;
+            fresh.ui.notify(msg,'info');
+            if(resumePrompt){
+              await fresh.sendUserMessage(resumePrompt);
+            }
+          },
+        });
+      }catch(error:any){
+        try{ctx.ui.notify(error?.message || 'Could not start a fresh session. The original session is intact.','error');}catch{}
+      }
+    },
   });
   pi.registerCommand('guard-resume',{
     description:'Resume the saved task after a budget or reset review; keeps existing task counters',
