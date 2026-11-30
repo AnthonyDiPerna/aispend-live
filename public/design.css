@@ -1,4 +1,4 @@
-/* AI Spend Live 0.7.2 — Quiet obsidian monochrome. Get the most out of your AI subscriptions. */
+/* AI Spend Live 0.8.0 — Quiet obsidian monochrome. Get the most out of your AI subscriptions. */
 :root {
   color-scheme: dark;
   --bg: #07090c;
@@ -1216,6 +1216,210 @@ details.drawer > summary:hover { color: var(--mint); }
 .workflow-card p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .workflow-card ul, .workflow-card ol { margin: 7px 0 0; padding-left: 17px; color: #cbd5e1; font-size: 12px; line-height: 1.5; }
 
+/* Interactive "Run Tool -> Get Live Data" Terminal Explorer (v0.8.0) */
+.cli-explorer {
+  margin-top: 18px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: #06080b;
+  overflow: hidden;
+}
+.cli-explorer-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px 16px;
+  padding: 12px 16px;
+  background: #0c1016;
+  border-bottom: 1px solid var(--line);
+}
+.cli-explorer-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font: 600 12.5px/1.3 var(--mono);
+  color: var(--ink);
+}
+.cli-dots {
+  display: inline-flex;
+  gap: 5px;
+}
+.cli-dots i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--line-strong);
+}
+.cli-dots i:nth-child(1) { background: #ef4444; opacity: 0.75; }
+.cli-dots i:nth-child(2) { background: #f59e0b; opacity: 0.75; }
+.cli-dots i:nth-child(3) { background: #22c55e; opacity: 0.75; }
+.cli-cmd-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 16px;
+  background: #090c10;
+  border-bottom: 1px solid var(--line);
+}
+.cli-run-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--muted);
+  font: 550 12px/1.2 var(--mono);
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.cli-run-btn:hover {
+  color: var(--ink);
+  border-color: #415164;
+  background: var(--surface2);
+}
+.cli-run-btn.active {
+  color: #07090c;
+  background: var(--mint);
+  border-color: var(--mint);
+  font-weight: 700;
+}
+.cli-run-btn .play-icon {
+  font-size: 10px;
+}
+.cli-prompt-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 16px;
+  background: rgba(74, 222, 128, 0.04);
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--muted);
+}
+.cli-prompt-bar.hidden { display: none; }
+.cli-prompt-chip {
+  padding: 4px 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: #0d1218;
+  color: #cbd5e1;
+  font: 500 11.5px/1.2 var(--sans);
+  cursor: pointer;
+  transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
+}
+.cli-prompt-chip:hover, .cli-prompt-chip.active {
+  border-color: var(--mint);
+  color: var(--mint);
+  background: rgba(74, 222, 128, 0.09);
+}
+.cli-screen {
+  margin: 0;
+  padding: 16px 18px;
+  min-height: 250px;
+  max-height: 420px;
+  overflow: auto;
+  font: 12.5px/1.58 var(--mono);
+  color: #d6dde6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: #05070a;
+}
+.cli-screen .t-dim { color: var(--dim); }
+.cli-screen .t-muted { color: var(--muted); }
+.cli-screen .t-mint { color: var(--mint); font-weight: 600; }
+.cli-screen .t-cyan { color: var(--cyan); font-weight: 600; }
+.cli-screen .t-violet { color: var(--violet); font-weight: 600; }
+.cli-screen .t-amber { color: var(--amber); font-weight: 600; }
+.cli-screen .t-red { color: var(--red); font-weight: 600; }
+.cli-screen .t-bold { color: var(--ink); font-weight: 700; }
+.cli-explorer-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 9px 16px;
+  background: #0a0d12;
+  border-top: 1px solid var(--line);
+  font-size: 11.5px;
+  color: var(--dim);
+}
+
+/* Live Auto-Role Matrix, Surface Verdict & Efficiency Banner */
+.role-matrix-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+.role-card {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.role-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  font: 600 10.5px/1.2 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+.role-card strong {
+  font: 600 13px/1.35 var(--mono);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.role-card p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.eff-proof-card {
+  margin-top: 12px;
+  padding: 14px 18px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  display: grid;
+  gap: 10px;
+}
+.eff-proof-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 14px;
+}
+.eff-leaks-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.eff-leak-item {
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #0a0d12;
+  font-size: 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
 /* Downloads */
 .download-grid {
   display: grid;
@@ -1262,7 +1466,7 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
 
 /* Responsive */
 @media (max-width: 960px) {
-  .cmd-bar-grid, .knobs-table, .reset-preview, .sim-sliders, .sim-verdict-grid, .signals-strip, .demo-detail, .demo-grid, .workflow, .download-grid {
+  .cmd-bar-grid, .knobs-table, .reset-preview, .sim-sliders, .sim-verdict-grid, .signals-strip, .demo-detail, .demo-grid, .workflow, .download-grid, .role-matrix-grid, .eff-leaks-grid {
     grid-template-columns: 1fr;
   }
   .sub-card { border-right: 0; border-bottom: 1px solid var(--line); }

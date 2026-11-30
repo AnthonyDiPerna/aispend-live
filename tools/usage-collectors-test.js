@@ -20,6 +20,9 @@ async function main(){
   assert.deepEqual(agy.retiredWindowIds,[],'Argon window must not be retired when Argon row is present');
   const agyModern=agyUsage('Gemini Models\tWeekly Limit Remaining\t73%\t2026-11-15T20:00:00Z\nClaude and GPT models\tWeekly Limit Remaining\t97%\t2026-11-15T20:00:00Z',NOW);
   assert.deepEqual(agyModern.retiredWindowIds,['gemini-argon:weekly'],'missing Argon row with gemini:weekly must retire stale gemini-argon:weekly');
+  const agyUntouchedEpoch=agyUsage('Gemini Models\tWeekly Limit Remaining\t54%\t2026-11-12T06:00:00Z\nClaude and GPT models\tWeekly Limit Remaining\t100%\t1970-01-01T00:00:00Z\nClaude and GPT models\tFive Hour Limit Remaining\t100%\t1970-01-01T00:00:00Z',NOW);
+  assert.equal(agyUntouchedEpoch.observations.length,3,'untouched 100% epoch-0 AGY quotas must parse cleanly alongside active Gemini windows');
+  assert.equal(agyUntouchedEpoch.observations.find(o=>o.windowId==='claude-gpt:weekly').usedPercent,0);
   const claudeWithBreakdown=claudeUsage({seven_day:{utilization:100,resets_at:RESET},seven_day_breakdown:{rows:[{key:'claude_code',display_name:'PRIVATE_PROSE',percent:100,percent_of_limit:100},{key:'chat',display_name:'Chats',percent:0,percent_of_limit:0}]}},NOW);
   assert.equal(claudeWithBreakdown.claudeBreakdown.length,2);
   assert.equal(claudeWithBreakdown.claudeBreakdown[0].label,'Claude Code');

@@ -1,17 +1,30 @@
 {
   "name": "aispend-live",
-  "version": "0.7.2",
+  "version": "0.8.0",
   "private": false,
-  "description": "Local multi-subscription AI usage dashboard, load balancer, optimizer, and Guard for Claude, Codex, Antigravity, and custom subscriptions.",
+  "description": "Local multi-subscription AI Autopilot, usage dashboard, role router, token waste audit, and Pi package for Claude, Codex, Antigravity, and custom subscriptions.",
   "main": "tools/ai-spend-dashboard-server.js",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "bin": {
+    "aispend": "./tools/guard-go.js",
+    "pi-guard": "./tools/guard-go.js"
+  },
   "scripts": {
+    "go": "node tools/guard-go.js",
+    "go:native": "node tools/guard-go.js --native",
+    "pi:setup": "node tools/guard-go.js --setup",
+    "pi:install": "node tools/guard-go.js --install-pi",
     "check": "node tools/checkin-cli.js",
     "check:live": "node tools/checkin-cli.js --live",
     "check:watch": "node tools/checkin-cli.js --watch",
+    "waste": "node tools/checkin-cli.js --waste",
+    "launch": "node tools/guard-launch.js",
     "guard": "node tools/usage-guard-server.js",
     "guard:demo": "node tools/usage-guard-server.js --demo",
     "test:optimizer": "node tools/subscription-optimizer-test.js",
-    "test:guard": "node tools/usage-guard-test.js && node tools/usage-collectors-test.js && node tools/guard-advisor-test.js && node tools/guard-recovery-test.js && node tools/guard-continuity-test.js && node tools/guard-rejection-test.js && node tools/guard-watchdog-test.js && node tools/subscription-optimizer-test.js",
+    "test:guard": "node tools/usage-guard-test.js && node tools/usage-collectors-test.js && node tools/guard-advisor-test.js && node tools/guard-recovery-test.js && node tools/guard-continuity-test.js && node tools/guard-rejection-test.js && node tools/guard-watchdog-test.js && node tools/subscription-optimizer-test.js && node tools/guard-autopilot-test.js",
     "dashboard": "node tools/ai-spend-dashboard-server.js",
     "summary": "node tools/ai-spend-dashboard-server.js --summary",
     "demo:export": "node tools/export-public-demo.js",
@@ -23,7 +36,7 @@
     "guard:export": "node tools/export-guard-demo.js",
     "guard:snapshot": "node tools/export-guard-snapshot.js",
     "guard:watch": "node tools/guard-watchdog.js",
-    "guard:restart": "powershell -NoProfile -ExecutionPolicy Bypass -File integrations/pi/Restart-Controller.ps1",
+    "guard:restart": "node tools/guard-go.js --restart",
     "site:preview": "node tools/preview-public.js"
   },
   "keywords": [

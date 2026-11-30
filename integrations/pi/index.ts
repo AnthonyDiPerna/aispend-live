@@ -1,8 +1,10 @@
 import {createRequire} from 'node:module';
 import {mkdirSync,writeFileSync,existsSync,readdirSync,readFileSync} from 'node:fs';
-import {join, resolve} from 'node:path';
+import {dirname, join, resolve} from 'node:path';
 import {homedir} from 'node:os';
 import {randomUUID} from 'node:crypto';
+import {spawn} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import type {ExtensionAPI, ExtensionContext} from '@earendil-works/pi-coding-agent';
 
 const require = createRequire(import.meta.url);
@@ -10,6 +12,7 @@ const {trimToolOutput, signature, DEFAULT_POLICY} = require('../../tools/usage-g
 const {codexObservations} = require('../../tools/usage-guard-server.js');
 const {buildHandoff,readHandoff} = require('../../tools/guard-handoff.js');
 const {parseProviderRejection} = require('../../tools/guard-rejection.js');
+const {classifyTaskRole, WORK_PROFILES} = require('../../tools/guard-roles.js');
 
 // Local CLI bridges (official Claude bridge, agy acp bridge) run on the login the
 // CLI already holds; Pi has no OAuth token for them, so group them by provider id.
@@ -28,6 +31,8 @@ export default function guard(pi: ExtensionAPI) {
   let taskId='', activeLease:string|undefined, removedChars=0, repeatedTools=0, lastTool='', pendingCompact=false, compactedThisRun=false;
   let policy={...DEFAULT_POLICY};
   let currentGroup:string|undefined;
+  let currentRole:string|undefined;
+  let pinnedRole:string='auto';
   let taskRule:{provider:string,model:string|null,match:string}|undefined;
   let waitingForAllowance=false, checking=false;
   let disposed=false;
@@ -42,6 +47,47 @@ export default function guard(pi: ExtensionAPI) {
   const blockedOperations=new Set<string>();
   const wrappedProviders=new Map<string,any>();
   const originalProvider=Symbol.for('aispend.guard.original-provider');
+
+  const isDefaultEndpoint = !process.env.AI_SPEND_GUARD_URL && endpoint.port === '9021';
+  const serverScript = resolve(dirname(fileURLToPath(import.meta.url)), '../../tools/usage-guard-server.js');
+  let bootPromise: Promise<boolean> | null = null;
+
+  async function ensureController(): Promise<boolean> {
+    if (!isDefaultEndpoint || process.env.AI_SPEND_NO_AUTOSTART === '1') return false;
+    if (bootPromise) return bootPromise;
+    bootPromise = (async () => {
+      try {
+        const ok = await fetch(new URL('/health', endpoint), {signal: AbortSignal.timeout(700)});
+        if (ok.ok) return true;
+      } catch {}
+      if (!existsSync(serverScript)) return false;
+      try {
+        const child = spawn(process.execPath, [serverScript, '--port', '9021'], {
+          detached: true,
+          windowsHide: true,
+          stdio: 'ignore',
+        });
+        child.unref();
+        for (let i = 0; i < 15; i++) {
+          await new Promise(r => setTimeout(r, 200));
+          try {
+            const h = await fetch(new URL('/health', endpoint), {signal: AbortSignal.timeout(600)});
+            if (h.ok) {
+              await fetch(new URL('/api/policy', endpoint), {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({autopilot: true, autoTune: true, autoRecover: true}),
+                signal: AbortSignal.timeout(1500),
+              }).catch(() => {});
+              return true;
+            }
+          } catch {}
+        }
+      } catch {}
+      return false;
+    })().finally(() => { bootPromise = null; });
+    return bootPromise;
+  }
 
   async function api(route:string, data?:unknown) {
     const response=await fetch(new URL(route,endpoint), {
@@ -83,9 +129,32 @@ export default function guard(pi: ExtensionAPI) {
     else if(current?.w)next=labels[current.p.provider]+" resets in "+span(current.w.hoursLeft);
     const api=Number(state.accounting?.apiEstimateUsd||0);
     const win=state.windows;
-    const windows=win && win.active>1?` · ${win.active} windows/${win.slots} slot${win.slots===1?"":"s"}`:"";
-    if(win && win.active>win.slots && !next.includes("slot"))next=(next?next+"; ":"")+`${win.active} windows share ${win.slots} slot${win.slots===1?"":"s"}, /guard-windows ${Math.min(8,win.active)}`;
-    return "Guard · "+cells.join(" · ")+windows+(next?" · next: "+next:"")+(api>0?" · API $"+api.toFixed(2):"");
+    const windows=win && win.active>1?` · ${win.active}w/${win.slots}s`:"";
+    const prof=state.policy?.workProfile && state.policy.workProfile!=="balanced"?` [${state.policy.workProfile}]`:"";
+    const roleTag=currentRole?` · ${currentRole}`:"";
+    return "Guard"+prof+" · "+cells.join(" · ")+windows+roleTag+(next?" · "+next:"")+(api>0?" · API $"+api.toFixed(2):"");
+  }
+  const gauge=(pct:number|null,width=10)=>{
+    if(pct===null || !Number.isFinite(pct))return '─'.repeat(width);
+    const filled=Math.max(0,Math.min(width,Math.round(pct/100*width)));
+    return '━'.repeat(filled)+'─'.repeat(width-filled);
+  };
+  const stateDot=(status:string)=>['ready','surplus','on-pace'].includes(status)?'●':['hot','pace','reserve'].includes(status)?'○':'×';
+  function formatMeterRows(state:any){
+    const labels:Record<string,string>={codex:'Codex ',agy:'AGY   ',claude:'Claude'};
+    const order:string[]=state.policy?.providerOrder||['claude','codex','agy'];
+    const lowest=(p:any)=>(p.windows||[]).filter((w:any)=>w.applies).sort((a:any,b:any)=>a.remainingPercent-b.remainingPercent)[0];
+    return order.map(id=>{
+      const p=(state.providers||[]).find((x:any)=>x.provider===id);
+      if(!p)return null;
+      const w=lowest(p);
+      const pct=w?Math.round(Math.max(0,w.remainingPercent)):null;
+      const pctText=pct===null?'  ? ':String(pct).padStart(3,' ')+'%';
+      const reset=w?span(w.hoursLeft).padStart(3,' '):'  ?';
+      const extra=id==='agy'?(p.windows||[]).filter((x:any)=>x.windowId==='gemini:weekly'||x.windowId==='claude-gpt:weekly').map((x:any)=>`${x.windowId.startsWith('claude-gpt')?'C/G':'Gem'} ${Math.round(Math.max(0,x.remainingPercent))}%`).join(' · '):'';
+      const tag=p.status==='blocked'?' blocked':p.status==='depleted'?' exhausted':'';
+      return `  ${stateDot(p.status)} ${labels[id]||id} ${gauge(pct)} ${pctText}  ${reset}${tag}${extra?'  ('+extra+')':''}`;
+    }).filter(Boolean) as string[];
   }
   function watch(ctx:ExtensionContext) {
     if(watcher || !ctx.hasUI) return;
@@ -164,7 +233,18 @@ export default function guard(pi: ExtensionAPI) {
     if(watcher){clearInterval(watcher);watcher=undefined;}
     taskId=signature(ctx.sessionManager.getSessionId());taskRule=undefined;contextWarned=false;
     watch(ctx);
-    try {const state=await discover(ctx);policy=state.policy;ctx.ui.setStatus('aispend',statusLine(state));}
+    try {
+      let state:any;
+      try { state = await discover(ctx); }
+      catch (err) {
+        if (await ensureController()) state = await discover(ctx);
+        else throw err;
+      }
+      if (isDefaultEndpoint && isGuard(ctx) && !state.policy?.autopilot) {
+        state = await api('/api/policy', {autopilot: true, autoTune: true, autoRecover: true}).catch(() => state);
+      }
+      policy=state.policy;ctx.ui.setStatus('aispend',statusLine(state));
+    }
     catch {ctx.ui.setStatus('aispend','Start AI Spend Guard on port 9021 · /guard');}
     if(guardArmed && !isGuard(ctx)){const model=ctx.modelRegistry.find('aispend','guard');if(model)await pi.setModel(model);}
     try{const recent=blastOffPoints(1)[0];const fresh=!ctx.sessionManager.getEntries().some((e:any)=>e.type==='message');
@@ -203,16 +283,25 @@ export default function guard(pi: ExtensionAPI) {
       const models=available(ctx);
       const previous=request.failed?.model || request.previous?.model;
       const current=previous ? modelGroup(ctx,previous) : currentGroup;
-      const decision=await api('/api/preflight',{
+      const ctxTok=request.reason==='direct'?0:ctx.getContextUsage()?.tokens || 0;
+      const preflightBody={
         taskId,currentProvider:current,continuation:request.reason!=='user',
         availableProviders:[...new Set(models.map(model=>modelGroup(ctx,model)))],
         availableModels:models.map(model=>model.provider+'/'+model.id),
-        contextTokens:request.reason==='direct'?0:ctx.getContextUsage()?.tokens || 0,
+        contextTokens:ctxTok,
         repeatedTools:request.reason==='direct'?0:repeatedTools,
         phase:request.reason==='direct'?'compact':'work',
         preferredProvider:taskRule?.provider,preferredModel:taskRule?.model||undefined,
-      }).catch(error=>{throw new Error(`AI Spend Guard billing guard paused: controller unavailable (${error.message}). Start the local controller; no provider request was authorized.`);});
+        role:pinnedRole!=='auto'?pinnedRole:currentRole,
+      };
+      let decision:any;
+      try { decision = await api('/api/preflight', preflightBody); }
+      catch (err:any) {
+        if (await ensureController()) decision = await api('/api/preflight', preflightBody).catch((e:any)=>{throw new Error(`AI Spend Guard billing guard paused: controller unavailable (${e.message}). Start the local controller; no provider request was authorized.`);});
+        else throw new Error(`AI Spend Guard billing guard paused: controller unavailable (${err.message}). Start the local controller; no provider request was authorized.`);
+      }
       policy=decision.policy || policy;
+      if(decision.role)currentRole=decision.role;
       if(decision.autoFixNote)ctx.ui.notify(decision.autoFixNote,'info');
       if(decision.contextAdvisory && !contextWarned){contextWarned=true;ctx.ui.notify(decision.contextAdvisory,'warning');}
       if(decision.action==='compact') {
@@ -230,13 +319,21 @@ export default function guard(pi: ExtensionAPI) {
       waitingForAllowance=false;
       const model=models.find(m=>m.provider===decision.binding.provider && m.id===decision.binding.model);
       if(!model) {await complete(0,true);throw new Error('AI Spend Guard billing guard paused: configured model is not authenticated.');}
+      const prevGroup=currentGroup;
       currentGroup=decision.provider;
-      if(decision.action==='switch')ctx.ui.notify(`Guard switched to ${decision.provider} / ${model.id}: ${decision.reason || 'This subscription has a fresh usable allowance.'}`,'info');
-      ctx.ui.setStatus('aispend',`Guard · ${decision.provider} · ${model.id}`);
+      if(decision.action==='switch'){
+        if(decision.provider==='codex' && ctxTok>230000){
+          try{const saved=saveHandoff(ctx,'Approaching Codex 272k 2x input cliff on provider switch');ctx.ui.notify(`Guard: Context is ${Math.round(ctxTok/1000)}k tok (near Codex 272k 2x cliff). Saved handoff ${saved.file} — run /guard-new after this step to avoid 2x input burn.`,'warning');}catch{}
+        } else if(prevGroup && (prevGroup==='agy' || decision.provider==='agy')){
+          try{saveHandoff(ctx,`Provider switch ${prevGroup} -> ${decision.provider}`);}catch{}
+        }
+        ctx.ui.notify(`Guard switched to ${decision.provider} / ${model.id}: ${decision.reason || 'This subscription has a fresh usable allowance.'}`,'info');
+      }
+      ctx.ui.setStatus('aispend',`Guard${policy.workProfile&&policy.workProfile!=='balanced'?' ['+policy.workProfile+']':''} · ${decision.provider} · ${model.id}${decision.role?' ('+decision.role+')':''}`);
       const levels=['off','minimal','low','medium','high','xhigh','max','ultra'];
-      const requested=levels.includes(request.thinkingLevel)?request.thinkingLevel:'medium';
-      const thinkingLevel=levels[Math.min(levels.indexOf(requested),levels.indexOf(policy.maxThinkingLevel))] as any;
-      if(thinkingLevel!==requested)await impact('effort-cap');
+      const baseRequested=decision.recommendedThinkingLevel && levels.includes(decision.recommendedThinkingLevel)?decision.recommendedThinkingLevel:(levels.includes(request.thinkingLevel)?request.thinkingLevel:'medium');
+      const thinkingLevel=levels[Math.min(levels.indexOf(baseRequested),levels.indexOf(policy.maxThinkingLevel))] as any;
+      if(levels.includes(request.thinkingLevel) && levels.indexOf(thinkingLevel)<levels.indexOf(request.thinkingLevel))await impact('effort-cap');
       guardProviderOptions(ctx,model.provider);
       return {model,thinkingLevel};
     },
@@ -357,24 +454,155 @@ export default function guard(pi: ExtensionAPI) {
       onError:()=>{if(disposed)return;void complete(0,true).catch(()=>{});ctx.ui.notify('Compaction could not complete. The saved session is intact; refresh the budget before resuming.','warning');},
     });
   });
+  async function runCheckIn(ctx:ExtensionContext){
+    let payload:any;
+    try{payload=await api('/api/checkin');}
+    catch{payload=await api('/api/state?task='+taskId);}
+    const opt=payload?.optimizer;
+    if(!opt){ctx.ui.notify('Optimizer verdict is unavailable from this controller. Run npm run check -- --live for a direct check-in.','warning');return;}
+    const order=(opt.recommendedOrder||[]).map((id:string)=>ORDER_LABELS[id]||id).join(' > ');
+    const lines:string[]=[
+      `AI Spend Check-In · [${String(opt.strategy||'balanced').toUpperCase()}]`,
+      `▸ ${opt.headline}`,
+      `Order: ${order}${opt.nextUnlock?' · Next: '+opt.nextUnlock.label:''}`,
+    ];
+    for(const p of opt.providers||[]){
+      const pct=p.remainingPercent===null?null:Math.round(p.remainingPercent);
+      const pctText=pct===null?'  ? ':String(pct).padStart(3,' ')+'%';
+      const name=(({codex:'Codex ',agy:'AGY   ',claude:'Claude'} as Record<string,string>)[p.provider]||p.label).slice(0,8).padEnd(6,' ');
+      const quotas=p.provider==='agy' && Array.isArray(p.windows)
+        ?p.windows.filter((w:any)=>w.windowId==='gemini:weekly' || w.windowId==='claude-gpt:weekly').map((w:any)=>`${w.windowId.startsWith('claude-gpt')?'C/G':'Gem'} ${Math.round(w.remainingPercent)}%`)
+        :[];
+      const quotaText=quotas.length?` (${quotas.join(' · ')})`:'';
+      lines.push(`  ${stateDot(p.utilizationState||p.status)} ${name} ${gauge(pct)} ${pctText}  ${p.playbook?.headline||p.status}${quotaText}`);
+      const topKnobs=(p.playbook?.knobs||[]).filter((k:any)=>k.state==='boost'||k.state==='tighten'||k.state==='off').slice(0,2);
+      if(topKnobs.length)lines.push(`      ${topKnobs.map((k:any)=>`${k.label}: ${k.value}`).join(' · ')}`);
+    }
+    if(Array.isArray(opt.quickCommands) && opt.quickCommands.length){
+      lines.push('Run: '+opt.quickCommands.slice(0,3).map((c:any)=>`${c.command}`).join('  ·  '));
+    }
+    ctx.ui.notify(lines.join('\n'),'info');
+  }
+  async function runOrder(args:string,ctx:ExtensionContext){
+    const labels:any={claude:'Claude',codex:'Codex',agy:'AGY (Antigravity)'};
+    const ids=Object.keys(labels);
+    let state=await discover(ctx);
+    const words=args.trim().toLowerCase().split(/[\s,>]+/).filter(Boolean);
+    let order:string[]=[],why='';
+    if(words[0]==='auto'){
+      const reserve=state.policy?.reservePercent??10;
+      const rank=(id:string)=>{const p=state.providers.find((x:any)=>x.provider===id);const w=p?.windows?.filter((x:any)=>x.applies).sort((a:any,b:any)=>a.remainingPercent-b.remainingPercent)[0];
+        const usable=Boolean(w) && w.remainingPercent>reserve && !['depleted','stale','verify-reset'].includes(p.status);
+        return {id,usable,hours:w?w.hoursLeft:Infinity};};
+      order=ids.map(rank).sort((a,b)=>Number(b.usable)-Number(a.usable) || a.hours-b.hours).map(r=>r.id);
+      why='Use-it-or-lose-it: soonest reset with headroom first. ';
+    } else if(words.length){
+      order=words.map(w=>w.startsWith('ag')||w.startsWith('ant')?'agy':w);
+      if(order.length!==3 || new Set(order).size!==3 || order.some(o=>!ids.includes(o)))throw Error('Name all three once: /guard order codex claude agy');
+    } else {
+      if(!ctx.hasUI)throw Error('Pick interactively, or /guard order codex claude agy');
+      const remaining=[...ids];
+      for(const slot of ['first','second']){
+        const choice=await ctx.ui.select(`Which subscription ${slot}?`,remaining.map(id=>labels[id]));
+        if(!choice)return;
+        const id=remaining.find(x=>labels[x]===choice)!;order.push(id);remaining.splice(remaining.indexOf(id),1);
+      }
+      order.push(remaining[0]);
+    }
+    await setOrder(order,why,ctx);
+  }
+  async function runBlock(args:string,ctx:ExtensionContext){
+    const words=args.trim().toLowerCase().split(/[\s,]+/).filter(Boolean).map(w=>w.startsWith('ag')||w.startsWith('ant')||w.startsWith('gem')?'agy':w);
+    const blocked=words.includes('none')?[]:words;
+    if(blocked.some(b=>!['claude','codex','agy'].includes(b)))throw Error('Use /guard block claude, /guard block codex agy, or /guard block none');
+    const state=await api('/api/policy',{blockedProviders:blocked});policy=state.policy;ctx.ui.setStatus('aispend',statusLine(state));
+    ctx.ui.notify(blocked.length?`Blocked: ${blocked.map(b=>ORDER_LABELS[b]).join(', ')}. /guard block none clears.`:'No subscription is blocked.','info');
+  }
+  async function runWaste(ctx:ExtensionContext){
+    const payload=await api('/api/state?task='+taskId);
+    const w=payload?.waste;
+    const opt=payload?.optimizer;
+    if(!w){ctx.ui.notify('Waste report unavailable from this controller.','warning');return;}
+    const lines:string[]=[
+      `AI Spend Efficiency & Waste Report${w.efficiencyScore!==null?` · Score ${w.efficiencyScore}/100`:''}`,
+      `▸ ${w.proofHeadline}`,
+    ];
+    if(opt?.surfaceAdvice?.headline)lines.push(`Surface: ${opt.surfaceAdvice.headline}`);
+    if(Array.isArray(w.leaks) && w.leaks.length){
+      lines.push('Top Token Leaks:');
+      for(const leak of w.leaks.slice(0,4)){
+        lines.push(`  [${String(leak.severity).toUpperCase()}] ${leak.title}${leak.fixCommand?' → '+leak.fixCommand:''}`);
+        lines.push(`      ${leak.impactSummary}`);
+      }
+    } else {
+      lines.push('  No major token leaks detected in the last 24 hours.');
+    }
+    ctx.ui.notify(lines.join('\n'),'info');
+  }
+  async function runRole(args:string,ctx:ExtensionContext){
+    const raw=args.trim().toLowerCase() || 'status';
+    if(raw==='status'){
+      const st=await api('/api/state?task='+taskId);
+      const rp=st.optimizer?.rolePlan;
+      const lines=[`Role routing: ${pinnedRole==='auto'?'auto ('+(currentRole||'implementor')+')':'pinned to '+pinnedRole}`];
+      if(rp?.summary)lines.push(`▸ ${rp.summary}`);
+      ctx.ui.notify(lines.join('\n'),'info');return;
+    }
+    const mapped=raw==='auto'?'auto':classifyTaskRole({explicitRole:raw}).source==='explicit'?classifyTaskRole({explicitRole:raw}).role:null;
+    if(!mapped)throw Error('Use /guard role auto|orchestrator|implementor|verifier|grunt');
+    pinnedRole=mapped;
+    if(mapped!=='auto')currentRole=mapped;
+    const state=await api('/api/policy',{defaultRole:mapped});policy=state.policy;ctx.ui.setStatus('aispend',statusLine(state));
+    ctx.ui.notify(`Task role set to ${mapped}. ${mapped==='auto'?'Guard classifies plan vs implement vs review locally from each turn.':'Requests will prefer '+mapped+' model tiers and effort.'}`,'info');
+  }
   pi.registerCommand('guard',{
-    description:'Activate Guard; continuous, preserve, max, strict, or status. Shows limits, banked resets and impact',
+    description:'Activate Guard or run a subcommand: /guard, /guard fast|swarm|teamwork|goal|balanced, /guard role <role>, /guard waste, /guard check, /guard order auto',
     handler:async(args,ctx)=>{try{
-      const choice=args.trim().toLowerCase();
-      if(!['','status','continuous','preserve','max','strict'].includes(choice))throw Error('Use /guard, /guard continuous, /guard preserve, /guard max, /guard strict, or /guard status');
+      const raw=args.trim();
+      const [head,...restParts]=raw.split(/\s+/).filter(Boolean);
+      const choice=(head||'').toLowerCase();
+      const rest=restParts.join(' ');
+      if(choice==='check' || choice==='checkin' || choice==='optimize'){await runCheckIn(ctx);return;}
+      if(choice==='waste' || choice==='leaks' || choice==='efficiency'){await runWaste(ctx);return;}
+      if(choice==='role'){await runRole(rest,ctx);return;}
+      if(choice==='autopilot'){
+        const on=rest.toLowerCase()!=='off' && rest.toLowerCase()!=='false';
+        const st=await api('/api/policy',{autopilot:on});policy=st.policy;ctx.ui.setStatus('aispend',statusLine(st));
+        ctx.ui.notify(`Autopilot ${on?'enabled (reset-urgency ordering, dynamic effort & role routing)':'disabled (using manual providerOrder and static caps)'}.`,'info');return;
+      }
+      if(choice==='order'){await runOrder(rest,ctx);return;}
+      if(choice==='block'){await runBlock(rest,ctx);return;}
+      if(choice==='windows'){
+        const n=parseInt(rest,10);
+        if(!rest){const st=await api('/api/state?task='+taskId);const w=st.windows||{active:1,slots:policy.maxConcurrentRequests};ctx.ui.notify(`${w.active} window${w.active===1?'':'s'} · ${w.slots} slot${w.slots===1?'':'s'} · ${w.inFlight||0} in flight`,'info');return;}
+        await setWindows(n,ctx);return;
+      }
+      const isProfile=WORK_PROFILES.includes(choice);
+      if(!isProfile && !['','status','continuous','preserve','max','strict'].includes(choice))throw Error('Use /guard, /guard fast|swarm|teamwork|goal|balanced, /guard role <role>, /guard waste, /guard check, /guard order auto, /guard block <sub|none>, /guard continuous|preserve|max|strict|status');
       let state=await discover(ctx);
       if(choice!=='status'){
-        state=await api('/api/policy',{autoTune:true,autoRecover:true,...(choice?{usageMode:choice}:{})});
+        const patch:any={autoTune:true,autoRecover:true,autopilot:choice==='strict' || choice==='max'?policy.autopilot:true};
+        if(isProfile)patch.workProfile=choice;
+        else if(choice)patch.usageMode=choice;
+        state=await api('/api/policy',patch);
         const model=ctx.modelRegistry.find('aispend','guard');if(!model || !await pi.setModel(model))throw Error('Guard model could not be activated');
         guardArmed=true;pi.appendEntry('aispend.guard-armed',{armed:true});
       }
       policy=state.policy;ctx.ui.setStatus('aispend',statusLine(state));
-      const resets=state.resetTimeline.filter((w:any)=>w.windowId.includes('week') || w.provider==='codex').map((w:any)=>`${w.provider}: ${new Date(w.resetAt).toLocaleString()}`).join(' · ');
+      const order=(policy.providerOrder||['claude','codex','agy']).map((id:string)=>ORDER_LABELS[id]||id).join(' > ');
+      const credits=(state.resetCredits||[]).filter((c:any)=>c.usableCount>0).map((c:any)=>`${c.provider} ${c.usableCount} banked`).join(' · ');
+      const lines:string[]=[
+        `AI Spend Guard · ${isGuard(ctx)?'active':'status'} (${policy.usageMode}${policy.workProfile&&policy.workProfile!=='balanced'?' · '+policy.workProfile:''}${policy.autopilot?' · autopilot':''}) · ${order}`,
+        ...formatMeterRows(state),
+      ];
+      if(state.optimizer?.headline)lines.push(`▸ ${state.optimizer.headline}`);
+      if(state.optimizer?.rolePlan?.summary)lines.push(`Roles: ${state.optimizer.rolePlan.summary}`);
       const impact=state.impact||{};
-      const credits=(state.resetCredits||[]).filter((c:any)=>c.availableCount!==null).map((c:any)=>`${c.provider}: ${c.usableCount} banked (${c.status})${c.nextExpiryAt?', expires '+new Date(c.nextExpiryAt).toLocaleString():''}`).join(' · ');
-      ctx.ui.notify(`Mode: ${policy.usageMode}. ${policy.usageMode==='strict'?'Reserve and pace are hard gates.':'Fresh positive allowance stays usable; pace is a warning.'}\n${state.bridge?'Plan toward '+state.bridge.provider+' returning '+new Date(state.bridge.targetAt).toLocaleString()+'. Refill must be confirmed.':'Use connected subscriptions in your preferred order.'}\n${credits || 'Banked resets: inventory not reported.'}\nRedeem a credit in the provider (Codex /usage); Guard confirms the new allowance. /guard preserve stretches use; /guard max prioritizes available allowance.`, 'info');
-      ctx.ui.notify(`${isGuard(ctx)?'Guard active':'Guard status only'} · ${statusLine(state)}\nResets: ${resets || 'awaiting readings'}\nProtection: ${policy.reservePercent}% reserve ${policy.usageMode==='strict'?'gate':'target'} · ${policy.maxContextTokens.toLocaleString()} context · ${policy.maxTaskMinutes} min/task · ${policy.maxThinkingLevel} effort\nAutomatic repair: ${policy.autoRecover?'on':'off'}, at most ${policy.maxAutoRepairs}/task. Hard budgets never renew automatically.\nImpact: ${impact.removedChars||0} characters trimmed; ~${impact.estimatedInputTokensAvoided||0} input tokens avoided on completed replays; ${impact.loopBlocks||0} repeated tools blocked.\n${state.advice?.reasons?.join(' ') || 'Connected subscriptions are selected automatically. API fallback stays off.'}\n/guard-handoff saves notes. /guard-new starts fresh. /guard status only inspects.\nEvidence and optional settings: ${endpoint.origin}`,'info');
-    }catch(error:any){ctx.ui.notify(`Guard could not activate: ${error.message}`,'error');}},
+      const saved=impact.estimatedInputTokensAvoided?` · saved ~${impact.estimatedInputTokensAvoided.toLocaleString()} tok`:'';
+      lines.push(`Limits: ${policy.reservePercent}% reserve · ${Math.round(policy.maxContextTokens/1000)}k ctx · ${policy.maxThinkingLevel} effort · API ${policy.allowApiSpend?'on':'off'}${credits?' · '+credits:''}${saved}`);
+      lines.push(`/guard check · /guard waste · /guard fast|swarm|teamwork|goal · ${endpoint.origin}`);
+      ctx.ui.notify(lines.join('\n'),'info');
+    }catch(error:any){ctx.ui.notify(`Guard: ${error.message}`,'error');}},
   });
   // Priority order: pick in a list (mouse-clickable in fullscreen Pi, arrows otherwise), name it, or let
   // "auto" apply use-it-or-lose-it: usable allowances first, soonest reset first; unusable ones last.
@@ -454,6 +682,7 @@ export default function guard(pi: ExtensionAPI) {
       const directive=inline?MODEL_ALIASES[inline[1].toLowerCase()]:undefined;
       const rule=directive?{provider:directive[0],model:directive[1],match:inline![0].trim()}:matchRule(event.text);
       if(rule && (taskRule?.provider!==rule.provider || taskRule?.model!==rule.model)){taskRule=rule;ctx.ui.notify(`Rule "${rule.match}": routing this task to ${ORDER_LABELS[rule.provider]}${rule.model?' ('+rule.model+')':''}.`,'info');}
+      if(pinnedRole==='auto'){currentRole=classifyTaskRole({text:event.text,workProfile:policy.workProfile}).role;}
       return {action:'continue'};
     }
     try{await setOrder(order,'Set from your message without a model call. ',ctx);}
@@ -462,34 +691,7 @@ export default function guard(pi: ExtensionAPI) {
   });
   pi.registerCommand('guard-order',{
     description:'Set subscription priority: pick from a list, /guard-order auto (soonest reset with usable allowance first), or /guard-order codex claude agy',
-    handler:async(args,ctx)=>{try{
-      const labels:any={claude:'Claude',codex:'Codex',agy:'AGY (Antigravity)'};
-      const ids=Object.keys(labels);
-      let state=await discover(ctx);
-      const words=args.trim().toLowerCase().split(/[\s,>]+/).filter(Boolean);
-      let order:string[]=[],why='';
-      if(words[0]==='auto'){
-        const reserve=state.policy?.reservePercent??10;
-        const rank=(id:string)=>{const p=state.providers.find((x:any)=>x.provider===id);const w=p?.windows?.filter((x:any)=>x.applies).sort((a:any,b:any)=>a.remainingPercent-b.remainingPercent)[0];
-          const usable=Boolean(w) && w.remainingPercent>reserve && !['depleted','stale','verify-reset'].includes(p.status);
-          return {id,usable,hours:w?w.hoursLeft:Infinity};};
-        order=ids.map(rank).sort((a,b)=>Number(b.usable)-Number(a.usable) || a.hours-b.hours).map(r=>r.id);
-        why='Use-it-or-lose-it: usable allowances first, the one that resets soonest in front; unusable ones wait at the back.';
-      } else if(words.length){
-        order=words.map(w=>w.startsWith('ag')||w.startsWith('ant')?'agy':w);
-        if(order.length!==3 || new Set(order).size!==3 || order.some(o=>!ids.includes(o)))throw Error('Name all three once: /guard-order codex claude agy');
-      } else {
-        if(!ctx.hasUI)throw Error('Pick interactively, or /guard-order codex claude agy');
-        const remaining=[...ids];
-        for(const slot of ['first','second']){
-          const choice=await ctx.ui.select(`Which subscription ${slot}?`,remaining.map(id=>labels[id]));
-          if(!choice)return;
-          const id=remaining.find(x=>labels[x]===choice)!;order.push(id);remaining.splice(remaining.indexOf(id),1);
-        }
-        order.push(remaining[0]);
-      }
-      await setOrder(order,why,ctx);
-    }catch(error:any){ctx.ui.notify(`Guard order not changed: ${error.message}`,'error');}},
+    handler:async(args,ctx)=>{try{await runOrder(args,ctx);}catch(error:any){ctx.ui.notify(`Guard order not changed: ${error.message}`,'error');}},
   });
   // Saved handoffs are the durable memory between sessions. List the newest per task with its goal
   // so work continues from a checkpoint instead of restarting with no context.
@@ -559,13 +761,7 @@ export default function guard(pi: ExtensionAPI) {
   });
   pi.registerCommand('guard-block',{
     description:'Block a subscription from routing (/guard-block claude); /guard-block none clears',
-    handler:async(args,ctx)=>{try{
-      const words=args.trim().toLowerCase().split(/[\s,]+/).filter(Boolean).map(w=>w.startsWith('ag')||w.startsWith('ant')||w.startsWith('gem')?'agy':w);
-      const blocked=words.includes('none')?[]:words;
-      if(blocked.some(b=>!['claude','codex','agy'].includes(b)))throw Error('Use /guard-block claude, /guard-block codex agy, or /guard-block none');
-      const state=await api('/api/policy',{blockedProviders:blocked});policy=state.policy;ctx.ui.setStatus('aispend',statusLine(state));
-      ctx.ui.notify(blocked.length?`Blocked: ${blocked.map(b=>ORDER_LABELS[b]).join(', ')}. Guard pauses instead of routing there. /guard-block none clears.`:'No subscription is blocked.','info');
-    }catch(error:any){ctx.ui.notify(`Guard block not changed: ${error.message}`,'error');}},
+    handler:async(args,ctx)=>{try{await runBlock(args,ctx);}catch(error:any){ctx.ui.notify(`Guard block not changed: ${error.message}`,'error');}},
   });
   pi.registerCommand('guard-unlock',{
     description:'Allow direct model selection; direct models bypass Guard request protection',
@@ -593,32 +789,14 @@ export default function guard(pi: ExtensionAPI) {
   });
   pi.registerCommand('guard-check',{
     description:'Multi-subscription optimizer verdict: /swarm sizing for AGY, /fast & effort for Codex, Claude tiers, next unlock & order',
-    handler:async(_args,ctx)=>{try{
-      let payload:any;
-      try{payload=await api('/api/checkin');}
-      catch{payload=await api('/api/state?task='+taskId);}
-      const opt=payload?.optimizer;
-      if(!opt){ctx.ui.notify('Optimizer verdict is unavailable from this controller. Run npm run check -- --live for a direct check-in.','warning');return;}
-      const order=(opt.recommendedOrder||[]).map((id:string)=>ORDER_LABELS[id]||id).join(' > ');
-      const lines:string[]=[
-        `[${String(opt.strategy||'balanced').toUpperCase()}] ${opt.headline}`,
-        `Order: ${order}${opt.nextUnlock?' · Next unlock: '+opt.nextUnlock.label:''}`,
-      ];
-      for(const p of opt.providers||[]){
-        const pct=p.remainingPercent===null?'?':`${Math.round(p.remainingPercent)}%`;
-        const lanes=p.provider==='agy' && Array.isArray(p.windows)
-          ?p.windows.filter((w:any)=>w.windowId==='gemini:weekly' || w.windowId==='claude-gpt:weekly').map((w:any)=>`${w.windowId.startsWith('claude-gpt')?'Claude/GPT':'Gemini'} ${Math.round(w.remainingPercent)}%`)
-          :[];
-        const laneText=lanes.length?` [${lanes.join(', ')}]`:'';
-        lines.push(`• ${p.label} (${pct}, ${p.utilizationState})${laneText}: ${p.playbook?.headline||p.status}`);
-      }
-      if(Array.isArray(opt.alerts) && opt.alerts.length){
-        lines.push('Alerts: '+opt.alerts.slice(0,3).map((a:any)=>a.title).join(' · '));
-      }
-      if(Array.isArray(opt.quickCommands) && opt.quickCommands.length){
-        lines.push('Commands: '+opt.quickCommands.slice(0,3).map((c:any)=>`${c.tool}: ${c.command}`).join(' · '));
-      }
-      ctx.ui.notify(lines.join('\n'),'info');
-    }catch(error:any){ctx.ui.notify(`Guard check-in unavailable: ${error.message}`,'error');}},
+    handler:async(_args,ctx)=>{try{await runCheckIn(ctx);}catch(error:any){ctx.ui.notify(`Guard check-in unavailable: ${error.message}`,'error');}},
+  });
+  pi.registerCommand('guard-waste',{
+    description:'Show 24h vs 7d token efficiency scorecard and ranked token leaks with fix commands',
+    handler:async(_args,ctx)=>{try{await runWaste(ctx);}catch(error:any){ctx.ui.notify(`Guard waste report unavailable: ${error.message}`,'error');}},
+  });
+  pi.registerCommand('guard-role',{
+    description:'Set or inspect task role routing: /guard-role auto|orchestrator|implementor|verifier|grunt',
+    handler:async(args,ctx)=>{try{await runRole(args,ctx);}catch(error:any){ctx.ui.notify(`Guard role not changed: ${error.message}`,'error');}},
   });
 }

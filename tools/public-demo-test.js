@@ -147,6 +147,8 @@ assert.equal(guidedDemo.speedStats.ultrafastTokens, 50000, "sanitized speedStats
 assert.equal(guidedDemo.speedStats.fastShare, 0.3, "sanitized speedStats preserves fastShare");
 assert.equal(guidedDemo.swarmStats.swarmCount, 3, "sanitized swarmStats preserves swarmCount");
 assert.equal(guidedDemo.swarmStats.swarmShareOfAgy, 0.65, "sanitized swarmStats preserves swarmShareOfAgy");
+assert(guidedDemo.efficiency && typeof guidedDemo.efficiency.proofHeadline === "string", "public demo includes aggregate efficiency scorecard");
+assert(Array.isArray(guidedDemo.efficiency.topLeaks), "efficiency topLeaks is an array");
 assert(guidedDemo.alertExamples.length === 2, "both five-hour and weekly alerts can be previewed");
 for (const example of guidedDemo.alertExamples) {
   assert.equal(example.synthetic, true, "sample quota pressure is explicitly synthetic");

@@ -38,10 +38,19 @@ function buildUsageInsights(events,sessions=[],now=Date.now()){
 }
 if(!isMainThread && workerData?.usageInsights){
   const {parseAllUsage}=require('./ai-spend-dashboard-server');
+  const {analyzeTokenWaste}=require('./guard-waste');
   let running=false;
   parentPort.on('message',async()=>{
     if(running)return;running=true;
-    try{const sources=await parseAllUsage({days:1});const seen=new Set(),events=[];for(const s of sources)for(const e of s.events){const key=e.dedupeKey || `${e.provider}:${e.sessionId}:${e.turnIndex}:${e.timestampMs}:${e.totalTokens}`;if(!seen.has(key)){seen.add(key);events.push(e);}}parentPort.postMessage({insights:buildUsageInsights(events,sources.flatMap(s=>s.sessions||[]))});}
+    try{
+      const sources=await parseAllUsage({days:7});
+      const seen=new Set(),events=[];
+      for(const s of sources)for(const e of s.events){const key=e.dedupeKey || `${e.provider}:${e.sessionId}:${e.turnIndex}:${e.timestampMs}:${e.totalTokens}`;if(!seen.has(key)){seen.add(key);events.push(e);}}
+      const now=Date.now();
+      const insights=buildUsageInsights(events,sources.flatMap(s=>s.sessions||[]),now);
+      const waste=analyzeTokenWaste({events,insights,now});
+      parentPort.postMessage({insights,waste});
+    }
     catch{parentPort.postMessage({error:'Local usage analysis could not refresh. Previous insights remain dated.'});}
     finally{running=false;}
   });

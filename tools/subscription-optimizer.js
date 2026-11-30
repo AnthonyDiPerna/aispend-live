@@ -2364,8 +2364,308 @@ function buildHeadline(strategy, primary, secondary, byId, nextUnlock) {
   return parts.join(' · ');
 }
 
+function buildResetSchedule(allSummaries, byId, reservePercent) {
+  const entries = [];
+  const pushWindow = (provider, quotaLabel, win, bankedCount = 0) => {
+    if (!win || !isFreshWindow(win)) return;
+    const rem = round1(win.remainingPercent);
+    const hrs = Number.isFinite(win.hoursLeft) ? round1(win.hoursLeft) : null;
+    const usable = round1(Math.max(0, rem - reservePercent));
+    const perDay = calcTargetPerDay(win, reservePercent);
+    const perHour = hrs && hrs > 0 ? round1(usable / Math.max(1, hrs)) : null;
+    const projUnused = calcProjectedUnused(win);
+    let phase = 'pace-steadily';
+    let guidance = `Target ~${perDay ?? 0}%/day until reset in ${formatSpan(hrs)}.`;
+    if (rem <= 0) {
+      phase = 'redeem-or-wait';
+      guidance = bankedCount > 0
+        ? `Exhausted — redeem 1 of ${bankedCount} banked reset credit${bankedCount === 1 ? '' : 's'} in /usage if urgent, or wait ${formatSpan(hrs)}.`
+        : `Exhausted — hold work on ${quotaLabel} until refill in ${formatSpan(hrs)}.`;
+    } else if (rem < 20 || usable <= 0) {
+      phase = 'conserve-for-reset';
+      guidance = `Only ${Math.round(rem)}% left (${formatSpan(hrs)} to reset) — step down to fast/cheap models and avoid parallel fan-out.`;
+    } else if ((projUnused !== null && projUnused >= 20) || (rem >= 35 && hrs !== null && hrs <= 48) || rem >= 55) {
+      phase = 'burn-surplus';
+      guidance = `${Math.round(rem)}% left with ${formatSpan(hrs)} to reset${projUnused !== null && projUnused >= 20 ? ` (~${Math.round(projUnused)}% projected unspent)` : ''} — route primary implementation, /swarm, or /goal here (~${perDay ?? 0}%/day).`;
+    }
+    entries.push({
+      provider,
+      quotaLabel,
+      windowId: win.windowId,
+      remainingPercent: rem,
+      usablePercent: usable,
+      hoursLeft: hrs,
+      resetAt: win.resetAt || null,
+      targetPercentPerDay: perDay,
+      targetPercentPerHour: perHour,
+      projectedUnusedAtReset: projUnused,
+      phase,
+      guidance,
+    });
+  };
+
+  for (const s of allSummaries) {
+    if (s.utilizationState === 'blocked') continue;
+    if (s.provider === 'agy') {
+      const q = s._meta?.agyQuotas || {};
+      if (q.geminiFresh && q.geminiPrimary) pushWindow('agy', 'AGY Gemini', q.geminiPrimary, 0);
+      if (q.cgFresh && q.cgPrimary) pushWindow('agy', 'AGY Claude/GPT', q.cgPrimary, 0);
+      continue;
+    }
+    const primaryWin = s._meta?.primaryWin || (s.windows || [])[0] || null;
+    pushWindow(s.provider, shortLabel(s, byId), primaryWin, s.bankedResets?.usableCount || 0);
+  }
+
+  entries.sort((a, b) => {
+    const ha = Number.isFinite(a.hoursLeft) ? a.hoursLeft : 99999;
+    const hb = Number.isFinite(b.hoursLeft) ? b.hoursLeft : 99999;
+    return ha - hb;
+  });
+  return entries;
+}
+
+function buildOptimizerRoleAndModes(byId, insights, reservePercent, workProfile = 'balanced') {
+  const candidates = [];
+  const urgency = (rem, hrs) => {
+    if (!Number.isFinite(rem) || rem <= 0) return -1;
+    const u = Math.max(0, rem - reservePercent);
+    if (u <= 0) return 0.05;
+    const h = Number.isFinite(hrs) && hrs > 0 ? Math.max(2, hrs) : 168;
+    const boost = h <= 24 && u >= 25 ? 2.2 : h <= 48 && u >= 40 ? 1.4 : 1.0;
+    return (u / h) * boost;
+  };
+  const classifyRem = (rem, hrs) => {
+    if (rem <= 0) return 'exhausted';
+    if (rem < 20) return 'hot';
+    if (rem >= 50 || (rem >= 30 && Number.isFinite(hrs) && hrs <= 48)) return 'surplus';
+    return 'on-pace';
+  };
+
+  const agy = byId.agy;
+  if (agy && agy.utilizationState !== 'blocked') {
+    const q = agy._meta?.agyQuotas || {};
+    if (q.geminiFresh && q.geminiPrimary && q.geminiPrimary.remainingPercent > 0) {
+      const rem = q.geminiPrimary.remainingPercent;
+      const hrs = q.geminiPrimary.hoursLeft;
+      const st = classifyRem(rem, hrs);
+      candidates.push({
+        trackId: 'agy-gemini',
+        provider: 'agy',
+        quotaLabel: 'AGY Gemini',
+        remainingPercent: rem,
+        hoursLeft: hrs,
+        sessionRemainingPercent: q.geminiSession ? q.geminiSession.remainingPercent : null,
+        state: st,
+        urgency: urgency(rem, hrs),
+        frontier: { model: 'gemini-4-carbon-high', effort: st === 'hot' ? 'medium' : 'high', cli: 'agy', slash: '/model gemini-4-carbon-high' },
+        balanced: { model: 'gemini-4-neon-medium', effort: 'medium', cli: 'agy', slash: '/model gemini-4-neon-medium' },
+        fast: { model: 'gemini-3.8-flash-medium', effort: 'low', cli: 'agy', slash: '/model gemini-3.8-flash-medium' },
+      });
+    }
+    if (q.cgFresh && q.cgPrimary && q.cgPrimary.remainingPercent > 0) {
+      const rem = q.cgPrimary.remainingPercent;
+      const hrs = q.cgPrimary.hoursLeft;
+      const st = classifyRem(rem, hrs);
+      candidates.push({
+        trackId: 'agy-claude-gpt',
+        provider: 'agy',
+        quotaLabel: 'AGY Claude/GPT',
+        remainingPercent: rem,
+        hoursLeft: hrs,
+        sessionRemainingPercent: q.cgSession ? q.cgSession.remainingPercent : null,
+        state: st,
+        urgency: urgency(rem, hrs),
+        frontier: { model: 'claude-opus-5-5-high', effort: st === 'hot' ? 'medium' : 'high', cli: 'agy', slash: '/model claude-opus-5-5-high' },
+        balanced: { model: 'claude-sonnet-5-medium', effort: 'medium', cli: 'agy', slash: '/model claude-sonnet-5-medium' },
+        fast: { model: 'claude-haiku-4-5', effort: 'low', cli: 'agy', slash: '/model claude-haiku-4-5' },
+      });
+    }
+  }
+
+  const codex = byId.codex;
+  if (codex && ['surplus', 'on-pace', 'hot'].includes(codex.utilizationState)) {
+    const st = codex.utilizationState;
+    const sess = (codex.windows || []).find((w) => w.windowMinutes < 1440) || null;
+    candidates.push({
+      trackId: 'codex',
+      provider: 'codex',
+      quotaLabel: 'Codex',
+      remainingPercent: codex.remainingPercent,
+      hoursLeft: codex.hoursLeft,
+      sessionRemainingPercent: sess ? sess.remainingPercent : null,
+      state: st,
+      urgency: urgency(codex.remainingPercent, codex.hoursLeft),
+      frontier: { model: 'gpt-6.2-sol', effort: st === 'hot' ? 'medium' : 'high', cli: `codex -m gpt-6.2-sol -c model_reasoning_effort="${st === 'hot' ? 'medium' : 'high'}"`, slash: '/model gpt-6.2-sol' },
+      balanced: { model: 'gpt-6.1-terra', effort: 'medium', cli: 'codex -m gpt-6.1-terra -c model_reasoning_effort="medium"', slash: '/model gpt-6.1-terra' },
+      fast: { model: 'gpt-6-luna', effort: 'low', cli: 'codex -m gpt-6-luna -c model_reasoning_effort="low"', slash: '/model gpt-6-luna' },
+    });
+  }
+
+  const claude = byId.claude;
+  if (claude && ['surplus', 'on-pace', 'hot'].includes(claude.utilizationState)) {
+    const st = claude.utilizationState;
+    const sess = (claude.windows || []).find((w) => w.windowMinutes < 1440) || null;
+    candidates.push({
+      trackId: 'claude',
+      provider: 'claude',
+      quotaLabel: 'Claude',
+      remainingPercent: claude.remainingPercent,
+      hoursLeft: claude.hoursLeft,
+      sessionRemainingPercent: sess ? sess.remainingPercent : null,
+      state: st,
+      urgency: urgency(claude.remainingPercent, claude.hoursLeft),
+      frontier: { model: 'opus', effort: st === 'hot' ? 'medium' : 'high', cli: 'claude --model opus', slash: '/model opus' },
+      balanced: { model: 'sonnet', effort: 'medium', cli: 'claude --model sonnet', slash: '/model sonnet' },
+      fast: { model: 'haiku', effort: 'low', cli: 'claude --model haiku', slash: '/model haiku' },
+    });
+  }
+
+  const rankState = { surplus: 0, 'on-pace': 1, hot: 2 };
+  candidates.sort((a, b) => rankState[a.state] - rankState[b.state] || b.urgency - a.urgency);
+
+  const implTrack = candidates[0] || null;
+  const orchTrack = candidates.find((c) => c.state !== 'hot') || implTrack;
+  const verTrack = (implTrack && candidates.find((c) => c.trackId !== implTrack.trackId && c.state !== 'hot'))
+    || (implTrack && candidates.find((c) => c.trackId !== implTrack.trackId))
+    || implTrack;
+
+  const pickSpec = (t, tier) => (t ? t[tier] : { model: null, effort: null, cli: 'npm run check -- --live', slash: null });
+  const orchSpec = pickSpec(orchTrack, orchTrack?.state === 'hot' ? 'balanced' : 'frontier');
+  const implSpec = pickSpec(implTrack, implTrack?.state === 'hot' ? 'fast' : 'balanced');
+  const verSpec = pickSpec(verTrack, verTrack?.state === 'surplus' ? 'balanced' : 'fast');
+  const gruntSpec = pickSpec(implTrack, 'fast');
+
+  const rolePlan = {
+    summary: implTrack
+      ? `Plan on ${orchTrack.quotaLabel} (${orchSpec.model}) · Implement fast on ${implTrack.quotaLabel} (${implSpec.model}) · Verify on ${verTrack.quotaLabel} (${verSpec.model})`
+      : 'Wait for a confirmed subscription reset before launching multi-role tasks.',
+    orchestrator: {
+      role: 'orchestrator',
+      provider: orchTrack?.provider || null,
+      quotaLabel: orchTrack?.quotaLabel || 'Wait for reset',
+      model: orchSpec.model,
+      effort: orchSpec.effort,
+      cliCommand: orchSpec.cli,
+      slashCommand: orchSpec.slash,
+      why: orchTrack
+        ? `Use ${orchSpec.model} (${orchSpec.effort}) for architecture & tricky decisions (${Math.round(orchTrack.remainingPercent)}% left, resets in ${formatSpan(orchTrack.hoursLeft)}).`
+        : 'No fresh subscription quota available.',
+    },
+    implementor: {
+      role: 'implementor',
+      provider: implTrack?.provider || null,
+      quotaLabel: implTrack?.quotaLabel || 'Wait for reset',
+      model: implSpec.model,
+      effort: implSpec.effort,
+      cliCommand: implSpec.cli,
+      slashCommand: implSpec.slash,
+      why: implTrack
+        ? `Run ${implSpec.model} (${implSpec.effort}) on ${implTrack.quotaLabel} (${Math.round(implTrack.remainingPercent)}% left, resets in ${formatSpan(implTrack.hoursLeft)}) to move fast, sip tokens, and use your most urgent quota.`
+        : 'No fresh subscription quota available.',
+    },
+    verifier: {
+      role: 'verifier',
+      provider: verTrack?.provider || null,
+      quotaLabel: verTrack?.quotaLabel || 'Wait for reset',
+      model: verSpec.model,
+      effort: verSpec.effort,
+      cliCommand: verSpec.cli,
+      slashCommand: verSpec.slash,
+      why: verTrack
+        ? `${verTrack.trackId !== implTrack?.trackId ? `Cross-check from ${verTrack.quotaLabel}` : `Review on ${verTrack.quotaLabel}`} (${verSpec.model}) to verify diffs & tests without Frontier burn.`
+        : 'No fresh subscription quota available.',
+    },
+    grunt: {
+      role: 'grunt',
+      provider: implTrack?.provider || null,
+      quotaLabel: implTrack?.quotaLabel || 'Wait for reset',
+      model: gruntSpec.model,
+      effort: gruntSpec.effort,
+      cliCommand: gruntSpec.cli,
+      slashCommand: gruntSpec.slash,
+      why: implTrack ? `Keep docs, search, and mechanical edits on ${gruntSpec.model} (low effort).` : 'No fresh subscription quota available.',
+    },
+  };
+
+  // Native vs Pi efficiency verdict
+  const coreUsable = ['claude', 'codex', 'agy'].map((id) => byId[id]).filter((p) => p && ['surplus', 'on-pace', 'hot'].includes(p.utilizationState));
+  const coreSurplus = coreUsable.filter((p) => p.utilizationState === 'surplus');
+  const maxRem = coreUsable.reduce((m, p) => Math.max(m, p.remainingPercent || 0), 0);
+  const bloatedTools = (insights?.providers || []).filter((r) => (r.metrics || []).some((m) => m.id === 'context' && m.percent >= 55)).length;
+  const piWins = (coreUsable.length >= 2 && coreSurplus.length === 0 && maxRem < 35) || bloatedTools >= 2 || (workProfile === 'goal' && coreUsable.length >= 2 && maxRem < 45);
+
+  const surfaceAdvice = {
+    recommended: piWins ? 'pi' : 'native',
+    headline: piWins
+      ? 'Pi Guard is more token-efficient right now (auto-failover + 16k tool trim + 120k compaction)'
+      : implTrack
+        ? `Native CLI (${implTrack.quotaLabel}) wins right now — direct prompt cache & native workflow`
+        : 'Refresh native readings before choosing a harness',
+    why: piWins
+      ? bloatedTools >= 2
+        ? '24h logs show >55% large-context burn across multiple tools — Pi Guard trims oversized tool output and compacts at 120k automatically.'
+        : 'No single subscription has >=35% headroom; Pi Guard stitches your remaining quotas automatically without mid-task stalls.'
+      : implTrack
+        ? `${implTrack.quotaLabel} has ${Math.round(implTrack.remainingPercent)}% left (${formatSpan(implTrack.hoursLeft)} to reset) — run native ${implTrack.provider.toUpperCase()} directly for full IDE/swarm features and native caching; switch to Pi Guard when quotas fragment below 35%.`
+        : 'Run npm run check -- --live to poll current quotas.',
+    command: piWins ? '/guard ' + workProfile : (implSpec.cli || 'npm run check'),
+  };
+
+  const swarmTarget = candidates.find((c) => c.state === 'surplus' && (c.sessionRemainingPercent === null || c.sessionRemainingPercent >= 35)) || implTrack;
+  const swarmWorkers = !swarmTarget
+    ? 0
+    : (swarmTarget.sessionRemainingPercent !== null && swarmTarget.sessionRemainingPercent < 30) || swarmTarget.state === 'hot'
+      ? 1
+      : swarmTarget.state === 'surplus' && swarmTarget.remainingPercent >= 60
+        ? 4
+        : swarmTarget.state === 'surplus'
+          ? 3
+          : 2;
+
+  const modeProfiles = {
+    fast: {
+      headline: codex?.utilizationState === 'surplus'
+        ? `Codex /fast sprint on gpt-6.1-terra (${Math.round(codex.remainingPercent)}% left)`
+        : implTrack
+          ? `${implTrack.quotaLabel} fast loop on ${implSpec.model} (keep /fast OFF on tight quotas)`
+          : 'Hold fast sprints until reset',
+      command: codex?.utilizationState === 'surplus' ? 'codex -m gpt-6.1-terra -c model_reasoning_effort="medium"' : implSpec.cli,
+      slashCommand: codex?.utilizationState === 'surplus' ? '/fast' : (codex?.utilizationState === 'hot' ? '/fast off' : implSpec.slash),
+    },
+    swarm: {
+      workers: swarmWorkers,
+      headline: swarmTarget
+        ? swarmWorkers >= 2
+          ? `${swarmWorkers}-worker parallel fan-out on ${swarmTarget.quotaLabel} (${swarmTarget.balanced.model} + ${swarmTarget.fast.model})`
+          : `Hold parallel fan-out — stay 1-worker on ${swarmTarget.quotaLabel}`
+        : 'Hold swarm fan-out until reset',
+      command: swarmTarget ? (swarmTarget.provider === 'agy' ? 'agy' : swarmTarget.fast.cli) : 'npm run check -- --live',
+      slashCommand: swarmTarget?.provider === 'agy' && swarmWorkers >= 2 ? '/swarm' : '/guard swarm',
+    },
+    teamwork: {
+      headline: rolePlan.summary,
+      command: implSpec.cli,
+      slashCommand: agy && ['surplus', 'on-pace'].includes(agy.utilizationState) ? '/teamwork' : '/guard teamwork',
+    },
+    goal: {
+      headline: implTrack
+        ? piWins
+          ? `Unattended Pi Guard (/guard goal) auto-rotating across ${candidates.length} open quotas`
+          : `Long-running /goal burn on ${implTrack.quotaLabel} (${Math.round(implTrack.remainingPercent)}% left, resets in ${formatSpan(implTrack.hoursLeft)})`
+        : 'Hold overnight goal runs until reset',
+      command: piWins
+        ? 'npm run go -- --unattended --watch'
+        : implSpec.cli,
+      slashCommand: implTrack?.provider === 'agy' && !piWins ? '/goal' : '/guard goal',
+    },
+  };
+
+  return { rolePlan, surfaceAdvice, modeProfiles };
+}
+
 function buildOptimizationPlan(plan, insights = null, now = Date.now()) {
   const reservePercent = Number.isFinite(plan?.policy?.reservePercent) ? plan.policy.reservePercent : 10;
+  const workProfile = plan?.policy?.workProfile || 'balanced';
   const coreSummaries = SUBSCRIPTION_IDS.map((id) => summarizeProvider(plan, id, reservePercent));
   const byId = Object.fromEntries(coreSummaries.map((s) => [s.provider, s]));
 
@@ -2396,6 +2696,8 @@ function buildOptimizationPlan(plan, insights = null, now = Date.now()) {
   const alerts = buildAlerts(ranked, byId, strategy);
   const quickCommands = buildQuickCommands(ranked, byId);
   const headline = buildHeadline(strategy, primary, secondary, byId, nextUnlock);
+  const resetSchedule = buildResetSchedule(allSummaries, byId, reservePercent);
+  const { rolePlan, surfaceAdvice, modeProfiles } = buildOptimizerRoleAndModes(byId, insights, reservePercent, workProfile);
 
   const providers = ranked.map(({ _meta, ...clean }) => clean);
   const customProviders = providers.filter((p) => p.custom);
@@ -2412,6 +2714,10 @@ function buildOptimizationPlan(plan, insights = null, now = Date.now()) {
     customProviders,
     recommendedOrder,
     quickCommands,
+    resetSchedule,
+    rolePlan,
+    modeProfiles,
+    surfaceAdvice,
     note: 'Deterministic multi-subscription pacing from live provider allowance windows. Allowances never combine across subscriptions; confirm resets with a fresh reading.',
   };
 }

@@ -13,6 +13,7 @@ const adapter=`
 const {initialState,cleanPolicy,buildPlan,mergeObservations,cleanCustomProvider,cleanCustomProviders}=GuardPolicy;
 const {buildAdvice,applyAdvice}=GuardAdvice;
 const {buildOptimizationPlan}=GuardOptimizer;
+const {analyzeTokenWaste}=GuardWaste;
 ${demoState.toString()}
 ${demoModels.toString()}
 let playgroundState=demoState();
@@ -20,7 +21,10 @@ playgroundState.bindings={claude:{provider:'claude-code',model:'example-claude-b
 applyAdvice(playgroundState);
 function playgroundView(){
   const plan=buildPlan(playgroundState);
-  return {demo:true,...plan,optimizer:buildOptimizationPlan(plan,playgroundState.insights),impact:GuardImpact.impactReport(playgroundState),harnesses:Object.entries(${JSON.stringify(COVERAGE)}).map(([id,value])=>({id,...value})),models:demoModels(),advice:buildAdvice(playgroundState),advisor:playgroundState.advisor,insights:playgroundState.insights,tasks:[],events:playgroundState.events};
+  const optimizer=buildOptimizationPlan(plan,playgroundState.insights);
+  const impact=GuardImpact.impactReport(playgroundState);
+  const waste=analyzeTokenWaste({events:[],insights:playgroundState.insights,optimizer,impact});
+  return {demo:true,...plan,optimizer,waste,impact,harnesses:Object.entries(${JSON.stringify(COVERAGE)}).map(([id,value])=>({id,...value})),models:demoModels(),advice:buildAdvice(playgroundState),advisor:playgroundState.advisor,insights:playgroundState.insights,tasks:[],events:playgroundState.events};
 }
 async function playgroundApi(route,body){
   if(route==='/api/state'||route==='/api/sync')return playgroundView();
@@ -55,6 +59,8 @@ const advice=fs.readFileSync(path.join(__dirname,'guard-advisor.js'),'utf8')
   .replace("const {cleanPolicy, buildPlan} = require('./usage-guard');",'const {cleanPolicy,buildPlan}=GuardPolicy;')
   .replace('module.exports =','globalThis.GuardAdvice =');
 const impact=fs.readFileSync(path.join(__dirname,'guard-impact.js'),'utf8').replace('module.exports=','globalThis.GuardImpact=');
+const wasteSrc=fs.readFileSync(path.join(__dirname,'guard-waste.js'),'utf8');
+const wasteBundle='(function(){const module={exports:{}};const exports=module.exports;\n'+wasteSrc+'\nglobalThis.GuardWaste=module.exports;})();';
 const optimizer=fs.readFileSync(path.join(__dirname,'subscription-optimizer.js'),'utf8');
 const optimizerBundle='(function(){const module={exports:{}};const exports=module.exports;const require=id=>id==="./usage-guard"?GuardPolicy:{};\n'+optimizer+'\nglobalThis.GuardOptimizer=module.exports;})();';
 const pkgVersion=require('../package.json').version;
@@ -67,7 +73,7 @@ html=html.replace(/href="usage-guard\.css(?:\?v=[^"]*)?"/,'href="usage-guard.css
   .replace('Refresh allowances','Refresh playground')
   .replace('Connecting…','Loading playground…')
   .replace(/async function api\(route,body\)\{[^\n]+\}/,'async function api(route,body){return playgroundApi(route,body);}')
-  .replace('<script>','<script>\n(function(){'+policy+'})();\n(function(){'+advice+'})();\n(function(){'+impact+'})();\n'+optimizerBundle+'\n'+adapter+'\n');
+  .replace('<script>','<script>\n(function(){'+policy+'})();\n(function(){'+advice+'})();\n(function(){'+impact+'})();\n'+wasteBundle+'\n'+optimizerBundle+'\n'+adapter+'\n');
 fs.mkdirSync(path.join(root,'public'),{recursive:true});
 fs.writeFileSync(path.join(root,'public','guard.html'),html);
 fs.copyFileSync(path.join(__dirname,'usage-guard.css'),path.join(root,'public','usage-guard.css'));

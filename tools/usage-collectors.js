@@ -96,17 +96,97 @@ function codexResetCredits(raw,now=Date.now()) {
     })):[]}; // Opaque credit IDs, account fields and backend prose never leave the adapter.
 }
 
-function codexCommand() {
-  if(process.env.AI_SPEND_CODEX_COMMAND)return {command:process.env.AI_SPEND_CODEX_COMMAND,args:['app-server','--stdio']};
-  if(process.platform==='win32'){
-    const script=path.join(process.env.APPDATA || path.join(os.homedir(),'AppData','Roaming'),'npm','node_modules','@openai','codex','bin','codex.js');
-    if(fs.existsSync(script))return {command:process.execPath,args:[script,'app-server','--stdio']};
+function extractNpmShimScript(cmdFile) {
+  try {
+    const stat=fs.statSync(cmdFile);
+    if(!stat.isFile() || stat.size>8192)return null;
+    const text=fs.readFileSync(cmdFile,'utf8');
+    const match=/(?:%~dp0|%dp0%)[\\/](node_modules[\\/][^"\r\n]+?\.(?:c?js|mjs))/i.exec(text);
+    if(!match)return null;
+    const candidate=path.resolve(path.dirname(cmdFile),match[1]);
+    return fs.existsSync(candidate)?candidate:null;
+  } catch {return null;}
+}
+
+function resolveCliCommand(name,{envVar,baseArgs=[],winNodeScriptRel=null,extraDirs=[],platform=process.platform,env=process.env,homeDir=os.homedir(),execPath=process.execPath}={}) {
+  const wrapCmd=(cmdPath)=>{
+    const quoted=['"'+cmdPath+'"',...baseArgs.map(a=>/[\s"&|<>^()]/.test(a)?'"'+String(a).replace(/"/g,'\\"')+'"':String(a))].join(' ');
+    return {command:env.ComSpec || 'cmd.exe',args:['/d','/s','/c','"'+quoted+'"'],windowsVerbatimArguments:true};
+  };
+  const explicit=envVar && env[envVar]?String(env[envVar]).trim():'';
+  if(explicit){
+    if(platform==='win32' && /\.(?:cmd|bat)$/i.test(explicit)){
+      const jsScript=extractNpmShimScript(explicit);
+      if(jsScript)return {command:execPath,args:[jsScript,...baseArgs]};
+      return wrapCmd(explicit);
+    }
+    return {command:explicit,args:[...baseArgs]};
   }
-  return {command:'codex',args:['app-server','--stdio']};
+  const pathEntries=String(env.PATH || env.Path || '').split(platform==='win32'?';':':').map(s=>s.trim()).filter(Boolean);
+  const stdDirs=platform==='win32'
+    ?[
+      path.join(env.LOCALAPPDATA || path.join(homeDir,'AppData','Local'),'agy','bin'),
+      path.join(env.LOCALAPPDATA || path.join(homeDir,'AppData','Local'),'Programs','Antigravity','bin'),
+      path.join(env.APPDATA || path.join(homeDir,'AppData','Roaming'),'npm'),
+      env.PNPM_HOME || path.join(env.LOCALAPPDATA || path.join(homeDir,'AppData','Local'),'pnpm'),
+      path.join(env.VOLTA_HOME || path.join(homeDir,'.volta'),'bin'),
+      path.join(homeDir,'.local','bin'),
+    ]
+    :[
+      path.join(homeDir,'.local','bin'),
+      path.join(homeDir,'.agy','bin'),
+      path.join(homeDir,'.npm-global','bin'),
+      path.join(env.VOLTA_HOME || path.join(homeDir,'.volta'),'bin'),
+      env.PNPM_HOME || path.join(homeDir,'.local','share','pnpm'),
+      '/opt/homebrew/bin',
+      '/usr/local/bin',
+      '/Applications/Antigravity.app/Contents/Resources/app/bin',
+    ];
+  const seen=new Set();
+  const dirs=[];
+  for(const d of [...extraDirs,...pathEntries,...stdDirs]){
+    if(!d)continue;
+    const key=platform==='win32'?d.toLowerCase():d;
+    if(seen.has(key))continue;
+    seen.add(key);dirs.push(d);
+  }
+  for(const dir of dirs){
+    if(platform==='win32'){
+      if(winNodeScriptRel){
+        for(const prefix of [[],['..']]){
+          const script=path.join(dir,...prefix,...winNodeScriptRel);
+          try{if(fs.statSync(script).isFile())return {command:execPath,args:[script,...baseArgs]};}catch{}
+        }
+      }
+      const exe=path.join(dir,name+'.exe');
+      try{if(fs.statSync(exe).isFile())return {command:exe,args:[...baseArgs]};}catch{}
+      const cmd=path.join(dir,name+'.cmd');
+      try{
+        if(fs.statSync(cmd).isFile()){
+          const jsScript=extractNpmShimScript(cmd);
+          if(jsScript)return {command:execPath,args:[jsScript,...baseArgs]};
+          return wrapCmd(cmd);
+        }
+      }catch{}
+    } else {
+      const bin=path.join(dir,name);
+      try{if(fs.statSync(bin).isFile())return {command:bin,args:[...baseArgs]};}catch{}
+    }
+  }
+  return {command:name,args:[...baseArgs]};
+}
+
+function codexCommand(opts={}) {
+  return resolveCliCommand('codex',{
+    envVar:'AI_SPEND_CODEX_COMMAND',
+    baseArgs:['app-server','--stdio'],
+    winNodeScriptRel:['node_modules','@openai','codex','bin','codex.js'],
+    ...opts,
+  });
 }
 function fetchCodexUsage({spawnImpl=spawn,command=codexCommand(),now=Date.now()}={}) {
   return new Promise((resolve,reject)=>{
-    const child=spawnImpl(command.command,command.args,{windowsHide:true,stdio:['pipe','pipe','pipe'],env:process.env});
+    const child=spawnImpl(command.command,command.args,{windowsHide:true,windowsVerbatimArguments:Boolean(command.windowsVerbatimArguments),stdio:['pipe','pipe','pipe'],env:process.env});
     let settled=false,buffer='';
     const finish=(error,value)=>{if(settled)return;settled=true;clearTimeout(timer);child.stdin.end();child.kill();error?reject(error):resolve(value);};
     const timer=setTimeout(()=>finish(Error('Codex allowance check timed out.')),20000);
@@ -153,21 +233,41 @@ function agyUsage(report,now=Date.now()){
   const observations=[];
   for(const line of String(report).split(/\r?\n/)){
     const [name,label,remaining,reset]=line.split('\t');
-    if(!name || !label || !/^\d+(?:\.\d+)?%$/.test(remaining||'') || !isoReset(reset))continue;
+    if(!name || !label || !/^\d+(?:\.\d+)?%$/.test(remaining||''))continue;
     const minutes=/week/i.test(label)?10080:/five.?hour|5.?hour/i.test(label)?300:null;if(!minutes)continue;
     const family=/argon/i.test(name)?'gemini-argon':/gemini/i.test(name)?'gemini':/claude|gpt/i.test(name)?'claude-gpt':null;
     if(!family)continue;
-    observations.push(observation({provider:'agy',windowId:`${family}:${minutes===300?'session':'weekly'}`,windowMinutes:minutes,usedPercent:100-Number(remaining.slice(0,-1)),resetAt:isoReset(reset),observedAt:new Date(now).toISOString(),source:'agy-cli',modelFamily:family},now));
+    const remPct=Number(remaining.slice(0,-1));
+    let resetIso=isoReset(reset);
+    // Untouched 100%-remaining rolling windows on AGY report Unix epoch 0 (1970-01-01T00:00:00Z)
+    // because the countdown clock has not started ticking yet.
+    if(remPct===100 && (!resetIso || Date.parse(resetIso)<=0)){
+      resetIso=new Date(Math.floor((now+minutes*60000)/1000)*1000).toISOString();
+    }
+    if(!resetIso)continue;
+    try{
+      observations.push(observation({provider:'agy',windowId:`${family}:${minutes===300?'session':'weekly'}`,windowMinutes:minutes,usedPercent:100-remPct,resetAt:resetIso,observedAt:new Date(now).toISOString(),source:'agy-cli',modelFamily:family},now));
+    }catch{}
   }
   if(!observations.length)throw Error('Antigravity did not return recognized percentages and reset times.');
   const ids=new Set(observations.map(o=>o.windowId));
   const retiredWindowIds=ids.has('gemini:weekly') && !ids.has('gemini-argon:weekly')?['gemini-argon:weekly']:[];
   return {observations,retiredWindowIds};
 }
-function fetchAgyUsage({spawnImpl=spawn,now=Date.now(),command=process.env.AI_SPEND_AGY_COMMAND || (process.platform==='win32'?path.join(process.env.LOCALAPPDATA || path.join(os.homedir(),'AppData','Local'),'agy','bin','agy.exe'):'agy')}={}){
+function agyCommand(opts={}) {
+  return resolveCliCommand('agy',{
+    envVar:'AI_SPEND_AGY_COMMAND',
+    baseArgs:['--print','/usage','--settings',JSON.stringify({disableSlashCommands:false,useG1Credits:false}),'--print-timeout','20s'],
+    ...opts,
+  });
+}
+function fetchAgyUsage({spawnImpl=spawn,now=Date.now(),command}={}){
+  const spec=typeof command==='string'
+    ?{command,args:['--print','/usage','--settings',JSON.stringify({disableSlashCommands:false,useG1Credits:false}),'--print-timeout','20s']}
+    :(command || agyCommand());
   return new Promise((resolve,reject)=>{
     // /usage is handled by the native CLI, not sent as a prompt. Keep expansion on.
-    const child=spawnImpl(command,['--print','/usage','--settings',JSON.stringify({disableSlashCommands:false,useG1Credits:false}),'--print-timeout','20s'],{windowsHide:true,stdio:['ignore','pipe','pipe']});
+    const child=spawnImpl(spec.command,spec.args,{windowsHide:true,windowsVerbatimArguments:Boolean(spec.windowsVerbatimArguments),stdio:['ignore','pipe','pipe']});
     let output='',done=false;
     const finish=(error,value)=>{if(done)return;done=true;clearTimeout(timer);child.kill();error?reject(error):resolve(value);};
     const timer=setTimeout(()=>finish(Error('Antigravity usage check timed out.')),25000);
@@ -177,4 +277,4 @@ function fetchAgyUsage({spawnImpl=spawn,now=Date.now(),command=process.env.AI_SP
     child.on('close',code=>{if(code!==0)return finish(Error('Antigravity usage check failed. Check agy login and /usage.'));try{finish(null,agyUsage(output,now));}catch(error){finish(error);}});
   });
 }
-module.exports={CLAUDE_USAGE_URL,INTERVAL_MS,isoReset,claudeUsage,fetchClaudeUsage,codexUsage,codexResetCredits,codexCommand,fetchCodexUsage,createCollector,readStatusFile,agyUsage,fetchAgyUsage};
+module.exports={CLAUDE_USAGE_URL,INTERVAL_MS,isoReset,claudeUsage,fetchClaudeUsage,codexUsage,codexResetCredits,resolveCliCommand,codexCommand,fetchCodexUsage,createCollector,readStatusFile,agyUsage,agyCommand,fetchAgyUsage};

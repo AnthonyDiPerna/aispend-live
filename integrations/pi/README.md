@@ -35,6 +35,10 @@ cache through tool continuations. Pacing is advisory; actual exhaustion,
 staleness and unconfirmed resets still stop requests.
 
 - `/guard continuous`: keep working, with automatic efficiency protections.
+- `/guard fast | swarm | teamwork | goal | balanced`: switch execution profile (`fast` tight single-thread sprint; `swarm` multi-window load spreading + 5h burst guard; `teamwork` cross-subscription Orchestrator/Implementor/Verifier split; `goal` long-running unattended burn-to-completion).
+- `/guard role auto | orchestrator | implementor | verifier | grunt`: classify task role automatically or pin a role tier (Frontier for planning → Neon-medium/Terra/Sonnet workhorses for building → Flash/Luna/Haiku for verification).
+- `/guard waste`: display your 24h vs 7-day token efficiency scorecard, Native-vs-Pi surface verdict, and ranked token leaks.
+- `/guard autopilot on | off`: toggle reset-urgency subscription ordering and dynamic effort scaling (enabled automatically when running `/guard`).
 - `/guard preserve`: stretch toward the preferred provider's return. Use at
   most 60k context, 8k tool characters, low effort, and request 2,048 output tokens.
   Tighter configured limits still apply. This overlay reverts on mode change.

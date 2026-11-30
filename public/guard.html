@@ -5,7 +5,7 @@
 <meta name="application-version" content="0.7.2">
 <title>Playground · AI Spend Guard — Plan through your next reset</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2307090c'/%3E%3Cpath d='M8 24V16h4v8m4 0V8h4v16' stroke='%234ade80' stroke-width='2.5'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="usage-guard.css?v=0.7.2">
+<link rel="stylesheet" href="usage-guard.css?v=0.8.0">
 </head>
 <body><main>
 <header><a class="brand" href="index.html"><span class="brand-mark">AI</span> AI Spend <span class="tag">/ Guard 0.4.2</span></a><nav class="topnav" aria-label="Main"><a href="#playbook">Playbook</a><a href="#walkthrough">Walkthrough</a><a href="#timeline">Resets</a><a class="optional" href="#settings">Settings</a></nav></header>
@@ -33,10 +33,10 @@
 <section class="section walkthrough-hero" id="walkthrough">
 <div class="walkthrough-head">
 <div><h2>See it work</h2><p class="caption">Type <code>/guard</code> once — Guard checks all three allowances, trims oversized output, stops loops, and switches plans before a quota wall.</p></div>
-<a href="guard-walkthrough.gif?v=0.7.2" class="secondary" target="_blank" rel="noopener">Open full GIF ↗</a>
+<a href="guard-walkthrough.gif?v=0.8.0" class="secondary" target="_blank" rel="noopener">Open full GIF ↗</a>
 </div>
 <div class="walkthrough-stage">
-<a href="guard-walkthrough.gif?v=0.7.2" target="_blank" rel="noopener"><img src="guard-walkthrough.gif?v=0.7.2" alt="Animated terminal walkthrough showing /guard checking AGY, Codex, and Claude quotas, trimming a 42KB tool output, blocking a repeated loop, saving a handoff, and failing over to the next ready subscription." width="1000" height="560"></a>
+<a href="guard-walkthrough.gif?v=0.8.0" target="_blank" rel="noopener"><img src="guard-walkthrough.gif?v=0.8.0" alt="Animated terminal walkthrough showing /guard checking AGY, Codex, and Claude quotas, trimming a 42KB tool output, blocking a repeated loop, saving a handoff, and failing over to the next ready subscription." width="1000" height="560"></a>
 </div>
 <div class="walkthrough-foot">
 <div class="walkthrough-cmds">
@@ -138,6 +138,10 @@ const DEFAULT_POLICY = Object.freeze({
   routingRules: [],
   autoFix: true,
   fallbackModels: true,
+  autopilot: false,
+  workProfile: 'balanced',
+  defaultRole: 'auto',
+  nativeCoaching: true,
   contextAdvisoryProviders: ['antigravity', 'antigravity-acp'],
 });
 const PROVIDERS = ['claude', 'codex', 'agy', 'api'];
@@ -249,6 +253,10 @@ function cleanPolicy(input = {}) {
   }
   if(input.fallbackModels!==undefined){if(typeof input.fallbackModels!=='boolean')throw Error('fallbackModels must be true or false');result.fallbackModels=input.fallbackModels;}
   if(input.autoFix!==undefined){if(typeof input.autoFix!=='boolean')throw Error('autoFix must be true or false');result.autoFix=input.autoFix;}
+  if(input.autopilot!==undefined){if(typeof input.autopilot!=='boolean')throw Error('autopilot must be true or false');result.autopilot=input.autopilot;}
+  if(input.nativeCoaching!==undefined){if(typeof input.nativeCoaching!=='boolean')throw Error('nativeCoaching must be true or false');result.nativeCoaching=input.nativeCoaching;}
+  if(input.workProfile!==undefined){if(!['balanced','fast','swarm','teamwork','goal'].includes(input.workProfile))throw Error('Invalid workProfile: choose balanced, fast, swarm, teamwork, or goal');result.workProfile=input.workProfile;}
+  if(input.defaultRole!==undefined){if(!['auto','orchestrator','implementor','verifier','grunt'].includes(input.defaultRole))throw Error('Invalid defaultRole: choose auto, orchestrator, implementor, verifier, or grunt');result.defaultRole=input.defaultRole;}
   if(input.allowApiSpend!==undefined){if(typeof input.allowApiSpend!=='boolean')throw Error('allowApiSpend must be true or false');result.allowApiSpend=input.allowApiSpend;}
   if(input.autoTune!==undefined){if(typeof input.autoTune!=='boolean')throw Error('autoTune must be true or false');result.autoTune=input.autoTune;}
   if(input.autoRecover!==undefined){if(typeof input.autoRecover!=='boolean')throw Error('autoRecover must be true or false');result.autoRecover=input.autoRecover;}
@@ -356,14 +364,72 @@ function resetCreditPlan(state, provider, windows, policy, now) {
     note:'Redeem in the provider. Guard reads the resulting allowance; it never redeems a credit or assumes 100% from an inventory change.'};
 }
 
-function effectivePolicy(configured, pressure) {
+function providerUrgency(provider, reservePercent = 10, activeLeases = 0) {
+  if (!provider || provider.provider === 'api') return -100;
+  const rows = (provider.windows || []).filter((w) => w.applies);
+  if (!rows.length) return -10;
+  const bottleneck = [...rows].sort((a, b) => a.remainingPercent - b.remainingPercent)[0];
+  if (!bottleneck || ['stale', 'verify-reset', 'depleted'].includes(bottleneck.status)) return -50;
+  const usable = Math.max(0, bottleneck.remainingPercent - reservePercent);
+  if (usable <= 0) return 0.01;
+  const hrs = Number.isFinite(bottleneck.hoursLeft) && bottleneck.hoursLeft > 0 ? Math.max(2, bottleneck.hoursLeft) : 168;
+  const expiryBoost = hrs <= 24 && usable >= 25 ? 2.2 : hrs <= 48 && usable >= 40 ? 1.4 : 1.0;
+  const spreadDivisor = Math.max(1, 1 + Math.max(0, activeLeases) * 0.85);
+  return (usable / hrs) * expiryBoost / spreadDivisor;
+}
+
+function effectivePolicy(configured, pressure, topProvider = null) {
   const policy={...configured};
+  const topWin = (topProvider?.windows || []).filter((w) => w.applies).sort((a, b) => a.remainingPercent - b.remainingPercent)[0] || null;
+  const sessionWin = (topProvider?.windows || []).find((w) => w.applies && w.windowMinutes < 1440) || null;
+  const burstTight = Boolean(sessionWin && sessionWin.remainingPercent < 25);
+  const surplus = Boolean(topWin && !pressure && !burstTight && (topWin.remainingPercent >= 50 || (topWin.remainingPercent >= 30 && topWin.hoursLeft <= 48)));
+  const hot = Boolean(pressure || burstTight || (topWin && topWin.remainingPercent < 20));
+
   if(policy.usageMode==='preserve'){
     policy.maxContextTokens=Math.min(policy.maxContextTokens,60000);
     policy.maxOutputTokens=Math.min(policy.maxOutputTokens,2048);
     policy.maxToolOutputChars=Math.min(policy.maxToolOutputChars,8000);
     if(['medium','high','xhigh'].includes(policy.maxThinkingLevel))policy.maxThinkingLevel='low';
-  }else if(policy.usageMode==='continuous' && pressure){
+    return policy;
+  }
+
+  if (policy.workProfile === 'fast') {
+    policy.maxContextTokens = Math.min(policy.maxContextTokens, 80000);
+    policy.maxSubagentCalls = 0;
+    if (['high', 'xhigh'].includes(policy.maxThinkingLevel)) policy.maxThinkingLevel = 'medium';
+  } else if (policy.workProfile === 'swarm') {
+    if (!hot) {
+      policy.maxConcurrentRequests = Math.max(policy.maxConcurrentRequests, surplus ? 4 : 2);
+      policy.maxSubagentCalls = Math.max(policy.maxSubagentCalls, surplus ? 4 : 2);
+    } else {
+      policy.maxConcurrentRequests = 1;
+      policy.maxSubagentCalls = 0;
+    }
+  } else if (policy.workProfile === 'teamwork') {
+    if (!hot) {
+      policy.maxConcurrentRequests = Math.max(policy.maxConcurrentRequests, 3);
+      policy.maxSubagentCalls = Math.max(policy.maxSubagentCalls, 2);
+    }
+  } else if (policy.workProfile === 'goal') {
+    policy.maxTaskMinutes = Math.max(policy.maxTaskMinutes, 240);
+    policy.maxRequestsPerTask = Math.max(policy.maxRequestsPerTask, 120);
+    if (burstTight) {
+      policy.maxConcurrentRequests = 1;
+      policy.maxSubagentCalls = 0;
+    }
+  }
+
+  if (policy.autopilot) {
+    if (surplus && policy.workProfile !== 'fast' && policy.maxThinkingLevel === 'medium') {
+      policy.maxThinkingLevel = topWin.hoursLeft <= 24 && topWin.remainingPercent >= 40 ? 'xhigh' : 'high';
+    } else if (hot) {
+      if (['high', 'xhigh'].includes(policy.maxThinkingLevel)) policy.maxThinkingLevel = 'medium';
+      policy.maxSubagentCalls = 0;
+    }
+  }
+
+  if(policy.usageMode==='continuous' && pressure){
     policy.maxContextTokens=Math.min(policy.maxContextTokens,80000);
     policy.maxOutputTokens=Math.min(policy.maxOutputTokens,3072);
   }
@@ -410,7 +476,7 @@ function buildPlan(state, now = Date.now()) {
     p.allowanceEligible=p.status==='ready' || (policy.usageMode!=='strict' && ['pace','reserve'].includes(p.status));
     p.routable=p.allowanceEligible&&p.configured;
   }
-  const ready = providers.filter(p=>p.routable).sort((a,b)=>routeRank(a,policy)-routeRank(b,policy));
+  const ready = providers.filter(p=>p.routable).sort((a,b)=>compareRoutes(a,b,policy));
   const pressure=ready.length>0 && ready[0].provider!=='api' && ready[0].status!=='ready';
   // A provider is available only after ALL its constrained windows can reset.
   const resetCandidates = providers.map(p=>({provider:p.provider, resetAt:p.windows.some(w=>w.applies) ? new Date(Math.max(...p.windows.filter(w=>w.applies).map(w=>Date.parse(w.resetAt)))).toISOString() : null}));
@@ -425,7 +491,7 @@ function buildPlan(state, now = Date.now()) {
       } catch {}
     }
   }
-  return {generatedAt:new Date(now).toISOString(), configuredPolicy:policy,policy:effectivePolicy(policy,pressure), providers, customProviders, bridge,
+  return {generatedAt:new Date(now).toISOString(), configuredPolicy:policy,policy:effectivePolicy(policy,pressure,ready[0]||null), providers, customProviders, bridge,
     resetCredits:providers.filter(p=>p.provider!=='api').map(p=>resetCreditPlan(state,p.provider,p.windows,policy,now)),
     recommendedProvider:ready[0]?.provider || null,
     resetTimeline:plans.map(w=>({provider:w.provider, windowId:w.windowId, resetAt:w.resetAt, status:w.status, hoursLeft:w.hoursLeft})).sort((a,b)=>Date.parse(a.resetAt)-Date.parse(b.resetAt)),
@@ -436,6 +502,19 @@ function buildPlan(state, now = Date.now()) {
 function routeRank(provider,policy){
   if(provider.provider==='api')return 100;
   return policy.usageMode==='max'?0:['ready','pace','reserve'].indexOf(provider.status);
+}
+
+function compareRoutes(a, b, policy, activeLeasesByProvider = null) {
+  const rankDiff = routeRank(a, policy) - routeRank(b, policy);
+  if (rankDiff !== 0) return rankDiff;
+  const spreadActive = Boolean(activeLeasesByProvider) && (policy.autopilot || ['swarm', 'teamwork'].includes(policy.workProfile));
+  if ((policy.autopilot && policy.usageMode !== 'max') || spreadActive) {
+    const leasesA = activeLeasesByProvider?.[a.provider] || 0;
+    const leasesB = activeLeasesByProvider?.[b.provider] || 0;
+    const urgDiff = providerUrgency(b, policy.reservePercent, leasesB) - providerUrgency(a, policy.reservePercent, leasesA);
+    if (Math.abs(urgDiff) > 0.0001) return urgDiff;
+  }
+  return (policy.providerOrder || []).indexOf(a.provider) - (policy.providerOrder || []).indexOf(b.provider);
 }
 
 function decide(plan, task = {}, now = Date.now()) {
@@ -449,7 +528,7 @@ function decide(plan, task = {}, now = Date.now()) {
   const available = new Set(task.availableProviders || []);
   const eligible = plan.providers.filter(p=>p.allowanceEligible && p.configured && available.has(p.provider) &&
     (!Array.isArray(task.availableModels) || task.availableModels.includes(p.binding.provider+'/'+p.binding.model)))
-    .sort((a,b)=>routeRank(a,policy)-routeRank(b,policy));
+    .sort((a,b)=>compareRoutes(a,b,policy,task.activeLeasesByProvider||null));
   // A task rule names the provider (and optionally a model) for this task. It wins when that
   // provider is eligible; tool continuations still stay on the current provider to keep its cache.
   const preferred = task.preferredProvider ? eligible.find(p=>p.provider===task.preferredProvider) : null;
@@ -621,6 +700,524 @@ function impactReport(state) {
 }
 globalThis.GuardImpact={recordImpact,attributeTrimReplay,impactReport};
 })();
+(function(){const module={exports:{}};const exports=module.exports;
+// Deterministic Token Waste Detector & Empirical Efficiency Scorecard.
+// Pure analysis (zero Node-only imports at top level) so both Node tools and browser bundles can run it.
+// Follows AI Spend Live non-negotiables: zero prompt text, zero file paths, nulls over invented zeros.
+
+const PROVIDER_NAMES = {
+  claude: 'Claude',
+  codex: 'Codex',
+  agy: 'Antigravity (AGY)',
+};
+
+function round1(val) {
+  return Number.isFinite(val) ? Math.round(val * 10) / 10 : null;
+}
+
+function isFrontierModel(model) {
+  const id = String(model || '').toLowerCase();
+  return /carbon|argon|opus|fable|astra|(?:^|[-_.:/])sol(?:$|[-_.:/])/.test(id);
+}
+
+function isWorkhorseOrFastModel(model) {
+  const id = String(model || '').toLowerCase();
+  return /neon|terra|sonnet|flash|hydrogen|luna|haiku|spark/.test(id);
+}
+
+function getEventInputTokens(e) {
+  const t = e.tokens || {};
+  if (e.provider === 'codex') return Math.max(0, t.inputTokens || 0);
+  return Math.max(
+    0,
+    (t.inputTokens || 0) +
+      (t.cacheReadInputTokens || 0) +
+      (t.cacheCreationInputTokens || 0) +
+      (t.cacheCreation1hInputTokens || 0)
+  );
+}
+
+function getEventCachedTokens(e, inputTokens) {
+  const t = e.tokens || {};
+  const raw = e.provider === 'codex' ? (t.cachedInputTokens || 0) : (t.cacheReadInputTokens || 0);
+  return Math.min(inputTokens, Math.max(0, raw));
+}
+
+function getEventOutputTokens(e) {
+  const t = e.tokens || {};
+  return Math.max(0, (t.outputTokens || 0) + (t.reasoningOutputTokens || 0));
+}
+
+function summarizeWindowEvents(events) {
+  const clean = (Array.isArray(events) ? events : []).filter((e) => e && !e.syntheticThreadTotal);
+  if (!clean.length) {
+    return {
+      turns: 0,
+      totalTokens: 0,
+      tokensPerTurn: null,
+      medianTokensPerTurn: null,
+      cacheReusePct: null,
+      frontierSharePct: null,
+      workhorseSharePct: null,
+      preventableWasteTokens: 0,
+      preventableWastePct: null,
+      bySession: new Map(),
+    };
+  }
+
+  let totalTokens = 0;
+  let totalInput = 0;
+  let totalCached = 0;
+  let frontierTokens = 0;
+  let workhorseTokens = 0;
+  let preventableWasteTokens = 0;
+  const turnSizes = [];
+  const bySession = new Map();
+
+  for (const e of clean) {
+    const n = Math.max(0, e.totalTokens || 0);
+    const input = getEventInputTokens(e);
+    const cached = getEventCachedTokens(e, input);
+    const out = getEventOutputTokens(e);
+    totalTokens += n;
+    totalInput += input;
+    totalCached += cached;
+    turnSizes.push(n);
+
+    if (isFrontierModel(e.model)) frontierTokens += n;
+    else if (isWorkhorseOrFastModel(e.model)) workhorseTokens += n;
+
+    // Conservative per-turn preventable waste estimate:
+    // 1) Excess context replay above 150k tokens (or 2x penalty above 272k on Codex)
+    // 2) Max/xhigh effort or /fast speed tier on tiny (<400 output token) routine turns
+    let turnWaste = 0;
+    if (e.provider === 'codex' && input > 272000) {
+      // Above 272k on OpenAI models, input carries 2x weight; excess above 150k + cliff surcharge is avoidable via /new.
+      turnWaste += (input - 150000) + Math.round(input * 0.5);
+    } else if (input > 150000) {
+      turnWaste += input - 150000;
+    }
+
+    const effort = String(e.reasoningEffort || '').toLowerCase();
+    const speed = String(e.serviceTier || e.speed || '').toLowerCase();
+    if (['xhigh', 'max', 'ultra'].includes(effort) && out > 0 && out < 400 && n > 25000) {
+      turnWaste += Math.round(n * 0.25);
+    }
+    if (['fast', 'ultrafast', 'priority'].includes(speed) && out > 0 && out < 300 && n > 20000) {
+      turnWaste += Math.round(n * 0.3);
+    }
+    preventableWasteTokens += Math.min(n, turnWaste);
+
+    const sKey = `${e.provider || 'unknown'}:${e.sessionId || 'anon'}`;
+    let sess = bySession.get(sKey);
+    if (!sess) {
+      sess = {
+        provider: e.provider || 'unknown',
+        turns: 0,
+        totalTokens: 0,
+        inputTokens: 0,
+        cachedTokens: 0,
+        highContextStreak: 0,
+        maxHighContextStreak: 0,
+        cliff272kTurns: 0,
+        cliff272kTokens: 0,
+        zeroOutputTurns: 0,
+        isSubagent: Boolean(e.isSubagent),
+        firstTurnCacheWrite: null,
+      };
+      bySession.set(sKey, sess);
+    }
+    sess.turns++;
+    sess.totalTokens += n;
+    sess.inputTokens += input;
+    sess.cachedTokens += cached;
+    if (sess.turns === 1) {
+      const cw = (e.tokens?.cacheCreationInputTokens || 0) + (e.tokens?.cacheCreation1hInputTokens || 0);
+      sess.firstTurnCacheWrite = cw > 0 ? cw : null;
+    }
+    if (input > 150000) {
+      sess.highContextStreak++;
+      if (sess.highContextStreak > sess.maxHighContextStreak) sess.maxHighContextStreak = sess.highContextStreak;
+    } else {
+      sess.highContextStreak = 0;
+    }
+    if (e.provider === 'codex' && input > 272000) {
+      sess.cliff272kTurns++;
+      sess.cliff272kTokens += n;
+    }
+    if (out === 0 && n > 5000) {
+      sess.zeroOutputTurns++;
+    }
+  }
+
+  turnSizes.sort((a, b) => a - b);
+  const mid = Math.floor(turnSizes.length / 2);
+  const median = turnSizes.length % 2 === 1 ? turnSizes[mid] : Math.round((turnSizes[mid - 1] + turnSizes[mid]) / 2);
+
+  return {
+    turns: clean.length,
+    totalTokens,
+    tokensPerTurn: clean.length ? Math.round(totalTokens / clean.length) : null,
+    medianTokensPerTurn: median,
+    cacheReusePct: totalInput > 0 ? round1((totalCached / totalInput) * 100) : null,
+    frontierSharePct: totalTokens > 0 ? round1((frontierTokens / totalTokens) * 100) : null,
+    workhorseSharePct: totalTokens > 0 ? round1((workhorseTokens / totalTokens) * 100) : null,
+    preventableWasteTokens,
+    preventableWastePct: totalTokens > 0 ? round1((preventableWasteTokens / totalTokens) * 100) : null,
+    bySession,
+  };
+}
+
+function analyzeTokenWaste({ events = [], insights = null, optimizer = null, impact = null, now = Date.now() } = {}) {
+  const dayStart = now - 86400000;
+  const weekStart = now - 7 * 86400000;
+
+  const events24h = (Array.isArray(events) ? events : []).filter(
+    (e) => e && !e.syntheticThreadTotal && e.timestampMs >= dayStart && e.timestampMs <= now
+  );
+  const baselineEvents = (Array.isArray(events) ? events : []).filter(
+    (e) => e && !e.syntheticThreadTotal && e.timestampMs >= weekStart && e.timestampMs < dayStart
+  );
+
+  const cur = summarizeWindowEvents(events24h);
+  const base = summarizeWindowEvents(baselineEvents);
+
+  const byId = {};
+  for (const p of optimizer?.providers || []) byId[p.provider] = p;
+
+  const leaks = [];
+  const pushLeak = (leak) => leaks.push(leak);
+
+  // Detector 1: Codex 272k 2x input-weight cliff crossings
+  let totalCliffTurns = 0;
+  let totalCliffTokens = 0;
+  for (const sess of cur.bySession.values()) {
+    if (sess.provider === 'codex' && sess.cliff272kTurns > 0) {
+      totalCliffTurns += sess.cliff272kTurns;
+      totalCliffTokens += sess.cliff272kTokens;
+    }
+  }
+  if (totalCliffTurns > 0) {
+    pushLeak({
+      id: 'codex-272k-cliff',
+      severity: 'high',
+      provider: 'codex',
+      title: `Codex crossed the 272k 2x input cliff (${totalCliffTurns} turn${totalCliffTurns === 1 ? '' : 's'})`,
+      wastedTokens: Math.round(totalCliffTokens * 0.5),
+      impactSummary: `${totalCliffTurns} turn${totalCliffTurns === 1 ? '' : 's'} carried >272k input tokens (${totalCliffTokens.toLocaleString()} tok at 2x quota weight).`,
+      why: 'OpenAI Codex threads above 272k input tokens burn roughly double allowance per turn.',
+      fixCommand: '/new',
+      fixLabel: 'Checkpoint & start a fresh Codex thread before 250k tokens',
+    });
+  }
+
+  // Detector 2: Context Gravity (streaks of >150k turns or high insight share)
+  const gravitySessions = [...cur.bySession.values()].filter((s) => s.maxHighContextStreak >= 5);
+  if (gravitySessions.length > 0) {
+    const gravTokens = gravitySessions.reduce((sum, s) => sum + s.totalTokens, 0);
+    const worstProvider = gravitySessions.sort((a, b) => b.totalTokens - a.totalTokens)[0].provider;
+    const cmd = worstProvider === 'claude' ? '/clear' : worstProvider === 'codex' ? '/new' : '/compact';
+    pushLeak({
+      id: 'context-gravity',
+      severity: gravTokens > 5000000 ? 'high' : 'medium',
+      provider: worstProvider,
+      title: `Context gravity in ${gravitySessions.length} long session${gravitySessions.length === 1 ? '' : 's'}`,
+      wastedTokens: Math.round(gravTokens * 0.35),
+      impactSummary: `${gravitySessions.length} session${gravitySessions.length === 1 ? '' : 's'} replayed >150k tokens for 5+ consecutive turns (${gravTokens.toLocaleString()} tok).`,
+      why: 'Even cached input still counts against rolling subscription limits when giant threads replay every turn.',
+      fixCommand: cmd,
+      fixLabel: `Run ${cmd} at task milestones or move to Pi Guard for automatic 120k compaction`,
+    });
+  } else if (!events24h.length && insights?.providers) {
+    for (const row of insights.providers) {
+      const ctx = (row.metrics || []).find((m) => m.id === 'context');
+      if (ctx && Number.isFinite(ctx.percent) && ctx.percent >= 45) {
+        const cmd = row.provider === 'claude' ? '/clear' : row.provider === 'codex' ? '/new' : '/compact';
+        pushLeak({
+          id: `context-gravity-${row.provider}`,
+          severity: ctx.percent >= 65 ? 'high' : 'medium',
+          provider: row.provider,
+          title: `${PROVIDER_NAMES[row.provider] || row.provider}: ${Math.round(ctx.percent)}% of 24h tokens in >150k contexts`,
+          wastedTokens: row.totalTokens ? Math.round((row.totalTokens * (ctx.percent / 100)) * 0.35) : null,
+          impactSummary: `${Math.round(ctx.percent)}% of recent ${PROVIDER_NAMES[row.provider] || row.provider} tokens came from >150k-token turns.`,
+          why: 'Large rolling contexts drain weekly allowances even with high cache hit rates.',
+          fixCommand: cmd,
+          fixLabel: `Reset context with ${cmd} between subtasks`,
+        });
+      }
+    }
+  }
+
+  // Detector 3: /fast speed or xhigh effort mismatch on non-surplus windows or tiny routine turns
+  const tinyOverpowered = events24h.filter((e) => {
+    const out = getEventOutputTokens(e);
+    const effort = String(e.reasoningEffort || '').toLowerCase();
+    const speed = String(e.serviceTier || e.speed || '').toLowerCase();
+    return (
+      (['xhigh', 'max', 'ultra'].includes(effort) || ['fast', 'ultrafast', 'priority'].includes(speed)) &&
+      out > 0 &&
+      out < 400 &&
+      (e.totalTokens || 0) > 20000
+    );
+  });
+  if (tinyOverpowered.length >= 3) {
+    const tok = tinyOverpowered.reduce((s, e) => s + (e.totalTokens || 0), 0);
+    const prov = tinyOverpowered[0].provider || 'codex';
+    pushLeak({
+      id: 'effort-speed-mismatch',
+      severity: byId[prov]?.utilizationState === 'hot' ? 'high' : 'medium',
+      provider: prov,
+      title: `Overpowered speed/effort on ${tinyOverpowered.length} small routine turns`,
+      wastedTokens: Math.round(tok * 0.3),
+      impactSummary: `${tinyOverpowered.length} short turns (<400 output tok) ran with /fast or xhigh/max effort (${tok.toLocaleString()} tok).`,
+      why: '/fast (2x–8x weight) and xhigh thinking burn heavy quota on mechanical edits where medium effort + workhorse models match quality.',
+      fixCommand: prov === 'codex' ? '/fast off' : '/effort medium',
+      fixLabel: 'Drop routine coding to medium effort on Neon / Terra / Sonnet and turn /fast OFF',
+    });
+  } else if (insights?.providers) {
+    for (const row of insights.providers) {
+      const pState = byId[row.provider]?.utilizationState;
+      const fastM = (row.metrics || []).find((m) => m.id === 'fast');
+      const effM = (row.metrics || []).find((m) => m.id === 'effort');
+      if (pState && pState !== 'surplus' && fastM && Number.isFinite(fastM.percent) && fastM.percent >= 25) {
+        pushLeak({
+          id: `fast-burn-${row.provider}`,
+          severity: pState === 'hot' ? 'high' : 'medium',
+          provider: row.provider,
+          title: `${PROVIDER_NAMES[row.provider] || row.provider} /fast active (${Math.round(fastM.percent)}%) without surplus`,
+          wastedTokens: row.totalTokens ? Math.round(row.totalTokens * (fastM.percent / 100) * 0.5) : null,
+          impactSummary: `${Math.round(fastM.percent)}% of 24h tokens used /fast while ${PROVIDER_NAMES[row.provider] || row.provider} is ${pState}.`,
+          why: 'Priority /fast (2x) and ultrafast (8x) accelerate weekly depletion when you are not in surplus.',
+          fixCommand: '/fast off',
+          fixLabel: 'Turn /fast OFF immediately outside surplus windows',
+        });
+      } else if (pState === 'hot' && effM && Number.isFinite(effM.percent) && effM.percent >= 35) {
+        pushLeak({
+          id: `effort-burn-${row.provider}`,
+          severity: 'high',
+          provider: row.provider,
+          title: `${PROVIDER_NAMES[row.provider] || row.provider} running max/xhigh effort (${Math.round(effM.percent)}%) while tight`,
+          wastedTokens: row.totalTokens ? Math.round(row.totalTokens * (effM.percent / 100) * 0.25) : null,
+          impactSummary: `${Math.round(effM.percent)}% of recorded turns used max/xhigh effort while allowance is hot.`,
+          why: 'Drop routine steps to medium/low effort to make the remaining window last until reset.',
+          fixCommand: '/effort medium',
+          fixLabel: 'Step effort down to medium/low until reset',
+        });
+      }
+    }
+  }
+
+  // Detector 4: Runaway Subagent / Fork Bloat on non-surplus windows
+  const bloatedForks = [...cur.bySession.values()].filter(
+    (s) => s.isSubagent && s.firstTurnCacheWrite !== null && s.firstTurnCacheWrite > 180000
+  );
+  if (bloatedForks.length > 0) {
+    const forkTok = bloatedForks.reduce((s, x) => s + (x.firstTurnCacheWrite || 0), 0);
+    pushLeak({
+      id: 'subagent-fork-bloat',
+      severity: 'medium',
+      provider: bloatedForks[0].provider,
+      title: `${bloatedForks.length} subagent spawn${bloatedForks.length === 1 ? '' : 's'} inherited >180k parent context`,
+      wastedTokens: Math.round(forkTok * 0.6),
+      impactSummary: `Subagents wrote ${forkTok.toLocaleString()} cache tokens on turn 1 by inheriting giant parent threads.`,
+      why: 'Spawning subagents late in a huge thread copies the parent context into every worker.',
+      fixCommand: '/clear',
+      fixLabel: 'Pass explicit file paths & compact briefs to subagents instead of full parent history',
+    });
+  } else if (insights?.providers) {
+    for (const row of insights.providers) {
+      const pState = byId[row.provider]?.utilizationState;
+      const subM = (row.metrics || []).find((m) => m.id === 'subagents');
+      if (pState === 'hot' && subM && Number.isFinite(subM.percent) && subM.percent >= 45) {
+        pushLeak({
+          id: `subagent-hot-${row.provider}`,
+          severity: 'high',
+          provider: row.provider,
+          title: `Heavy subagent fan-out (${Math.round(subM.percent)}%) on tight ${PROVIDER_NAMES[row.provider] || row.provider} quota`,
+          wastedTokens: row.totalTokens ? Math.round(row.totalTokens * (subM.percent / 100) * 0.4) : null,
+          impactSummary: `Subagents accounted for ${Math.round(subM.percent)}% of 24h tokens while ${PROVIDER_NAMES[row.provider] || row.provider} is hot.`,
+          why: 'Parallel subagents multiply context reads across workers when allowance is scarce.',
+          fixCommand: 'npm run launch -- --mode fast',
+          fixLabel: 'Keep tight quotas single-threaded and shift parallel work to a surplus subscription',
+        });
+      }
+    }
+  }
+
+  // Detector 5: Zero-output / error / retry churn
+  const churnSessions = [...cur.bySession.values()].filter((s) => s.zeroOutputTurns >= 3);
+  if (churnSessions.length > 0) {
+    const churnTurns = churnSessions.reduce((s, x) => s + x.zeroOutputTurns, 0);
+    pushLeak({
+      id: 'retry-loop-churn',
+      severity: 'medium',
+      provider: churnSessions[0].provider,
+      title: `Retry or stalled-turn churn (${churnTurns} zero-output turns)`,
+      wastedTokens: churnSessions.reduce((s, x) => s + Math.round((x.totalTokens / Math.max(1, x.turns)) * x.zeroOutputTurns), 0),
+      impactSummary: `${churnSessions.length} session${churnSessions.length === 1 ? '' : 's'} had 3+ turns with input burn and zero output tokens.`,
+      why: 'Repeated retries, aborted calls, or tool loops burn input allowance without advancing the task.',
+      fixCommand: '/guard',
+      fixLabel: 'Enable Guard native hooks or Pi Guard to block repeated tool loops automatically',
+    });
+  }
+
+  // Detector 6: Cold prefix cache on multi-turn threads
+  const coldSessions = [...cur.bySession.values()].filter(
+    (s) => s.turns >= 10 && s.inputTokens > 250000 && s.cachedTokens / s.inputTokens < 0.5
+  );
+  if (coldSessions.length > 0) {
+    const uncachedTok = coldSessions.reduce((s, x) => s + (x.inputTokens - x.cachedTokens), 0);
+    pushLeak({
+      id: 'low-cache-reuse',
+      severity: 'medium',
+      provider: coldSessions[0].provider,
+      title: `Low prompt-cache reuse (<50%) across ${coldSessions.length} multi-turn session${coldSessions.length === 1 ? '' : 's'}`,
+      wastedTokens: Math.round(uncachedTok * 0.4),
+      impactSummary: `${coldSessions.length} long session${coldSessions.length === 1 ? '' : 's'} re-sent ${uncachedTok.toLocaleString()} uncached input tokens.`,
+      why: 'Idle gaps past cache TTL (5m on Claude) or changing system/tool prefixes force full fresh-input billing.',
+      fixCommand: 'npm run check',
+      fixLabel: 'Batch related edits inside active cache windows and keep tool/system prefixes stable',
+    });
+  }
+
+  // Detector 7: Expiring paid quota left unspent while another subscription runs tight
+  if (optimizer?.providers) {
+    const anyTight = optimizer.providers.some((p) => ['hot', 'exhausted'].includes(p.utilizationState));
+    for (const p of optimizer.providers) {
+      if (
+        p.utilizationState === 'surplus' &&
+        Number.isFinite(p.projectedUnusedAtReset) &&
+        p.projectedUnusedAtReset >= 25 &&
+        (anyTight || (Number.isFinite(p.hoursLeft) && p.hoursLeft <= 48))
+      ) {
+        pushLeak({
+          id: `expiring-surplus-${p.provider}`,
+          severity: Number.isFinite(p.hoursLeft) && p.hoursLeft <= 24 ? 'high' : 'medium',
+          provider: p.provider,
+          title: `${p.label} on track to leave ~${Math.round(p.projectedUnusedAtReset)}% unspent at reset`,
+          wastedTokens: null,
+          impactSummary: `${Math.round(p.remainingPercent ?? 0)}% remains with reset in ${p.hoursLeft !== null ? Math.round(p.hoursLeft) + 'h' : 'soon'}${anyTight ? ' while another subscription is running hot/empty' : ''}.`,
+          why: 'Unused subscription allowance vanishes at reset and never rolls over.',
+          fixCommand: `npm run launch -- --tool ${p.provider === 'agy' ? 'agy' : p.provider}`,
+          fixLabel: `Shift heavy implementation, /swarm, or /goal tasks to ${p.label} before reset`,
+        });
+      }
+    }
+  }
+
+  // Frontier-heavy routine coding check (when >75% of all tokens are Frontier models instead of Neon/Terra/Sonnet)
+  if (cur.turns >= 10 && cur.frontierSharePct !== null && cur.frontierSharePct >= 75) {
+    pushLeak({
+      id: 'frontier-overuse',
+      severity: 'low',
+      provider: events24h[0]?.provider || null,
+      title: `${Math.round(cur.frontierSharePct)}% of 24h tokens ran on Frontier models instead of workhorses`,
+      wastedTokens: Math.round(cur.totalTokens * 0.2),
+      impactSummary: `Frontier models (Opus/Fable/Sol/Carbon) carried ${Math.round(cur.frontierSharePct)}% of volume; workhorses carried ${Math.round(cur.workhorseSharePct || 0)}%.`,
+      why: 'Planning on Frontier and implementing on Neon-medium / Terra / Sonnet goes faster and stretches weekly quotas 2x–3x further.',
+      fixCommand: 'npm run launch -- --role implementor',
+      fixLabel: 'Use Frontier for plans/reviews and switch implementation to Neon-medium, Terra, or Sonnet',
+    });
+  }
+
+  const sevRank = { high: 0, medium: 1, low: 2 };
+  leaks.sort((a, b) => {
+    if (sevRank[a.severity] !== sevRank[b.severity]) return sevRank[a.severity] - sevRank[b.severity];
+    return (b.wastedTokens || 0) - (a.wastedTokens || 0);
+  });
+
+  // Empirical Before/After Efficiency Scorecard ("data to prove it")
+  const hasBaseline = base.turns >= 10 && cur.turns >= 5;
+  const tokensPerTurnDeltaPct =
+    hasBaseline && base.tokensPerTurn > 0 && cur.tokensPerTurn !== null
+      ? round1(((cur.tokensPerTurn - base.tokensPerTurn) / base.tokensPerTurn) * 100)
+      : null;
+  const wasteDeltaPts =
+    hasBaseline && base.preventableWastePct !== null && cur.preventableWastePct !== null
+      ? round1(cur.preventableWastePct - base.preventableWastePct)
+      : null;
+
+  // Subscription capture score: average projected utilization at reset across active fresh subscriptions
+  const captureRows = (optimizer?.providers || []).filter(
+    (p) => !p.custom && Number.isFinite(p.projectedUnusedAtReset) && ['surplus', 'on-pace', 'hot', 'exhausted'].includes(p.utilizationState)
+  );
+  const subscriptionCapturePct = captureRows.length
+    ? round1(captureRows.reduce((s, p) => s + (100 - p.projectedUnusedAtReset), 0) / captureRows.length)
+    : null;
+
+  // Composite 0–100 Efficiency Score (grounded in measured waste %, workhorse balance, and quota capture)
+  let efficiencyScore = null;
+  if (cur.turns > 0 || captureRows.length > 0) {
+    let score = 85;
+    if (cur.preventableWastePct !== null) score -= Math.min(40, cur.preventableWastePct * 0.8);
+    if (cur.workhorseSharePct !== null && cur.workhorseSharePct >= 40) score += 8;
+    if (cur.cacheReusePct !== null && cur.cacheReusePct >= 75) score += 5;
+    if (subscriptionCapturePct !== null && subscriptionCapturePct < 60) score -= Math.round((60 - subscriptionCapturePct) * 0.25);
+    score -= leaks.filter((l) => l.severity === 'high').length * 6;
+    efficiencyScore = Math.max(0, Math.min(100, Math.round(score)));
+  }
+
+  const guardSavedTokens = Number(impact?.estimatedInputTokensAvoided || 0);
+  const guardInterventions = Number(impact?.totalInterventions || 0);
+
+  let proofHeadline;
+  if (hasBaseline && tokensPerTurnDeltaPct !== null) {
+    const dir = tokensPerTurnDeltaPct <= 0 ? `${Math.abs(tokensPerTurnDeltaPct)}% leaner` : `${tokensPerTurnDeltaPct}% heavier`;
+    proofHeadline = `24h vs 7d baseline: ${cur.tokensPerTurn.toLocaleString()} tok/turn (${dir} than 7d avg ${base.tokensPerTurn.toLocaleString()})${wasteDeltaPts !== null ? ` · preventable waste ${cur.preventableWastePct}% (${wasteDeltaPts <= 0 ? wasteDeltaPts : '+' + wasteDeltaPts} pts)` : ''}`;
+  } else if (cur.turns > 0) {
+    proofHeadline = `24h baseline forming: ${cur.tokensPerTurn.toLocaleString()} avg tok/turn across ${cur.turns} turns · ${cur.preventableWastePct ?? 0}% preventable waste · ${cur.workhorseSharePct ?? 0}% workhorse model share`;
+  } else {
+    proofHeadline = 'Efficiency scorecard ready — run local Claude, Codex, or AGY turns to benchmark 24h vs 7-day token efficiency.';
+  }
+
+  return {
+    generatedAt: new Date(now).toISOString(),
+    efficiencyScore,
+    proofHeadline,
+    leaks: leaks.slice(0, 8),
+    scorecard: {
+      baselineReady: hasBaseline,
+      current24h: {
+        turns: cur.turns,
+        totalTokens: cur.totalTokens,
+        tokensPerTurn: cur.tokensPerTurn,
+        medianTokensPerTurn: cur.medianTokensPerTurn,
+        cacheReusePct: cur.cacheReusePct,
+        frontierSharePct: cur.frontierSharePct,
+        workhorseSharePct: cur.workhorseSharePct,
+        preventableWasteTokens: cur.preventableWasteTokens,
+        preventableWastePct: cur.preventableWastePct,
+      },
+      baseline7d: {
+        turns: base.turns,
+        totalTokens: base.totalTokens,
+        tokensPerTurn: base.tokensPerTurn,
+        medianTokensPerTurn: base.medianTokensPerTurn,
+        cacheReusePct: base.cacheReusePct,
+        frontierSharePct: base.frontierSharePct,
+        workhorseSharePct: base.workhorseSharePct,
+        preventableWastePct: base.preventableWastePct,
+      },
+      deltas: {
+        tokensPerTurnDeltaPct,
+        wasteDeltaPts,
+      },
+      subscriptionCapturePct,
+      guardMeasured: {
+        interventions: guardInterventions,
+        estimatedInputTokensAvoided: guardSavedTokens,
+      },
+    },
+    basis: 'Computed locally from deduplicated turn logs and live quota windows. Preventable waste estimates excess >150k context replay, >272k 2x cliff surcharges, and overpowered tiny turns; null when unmeasured.',
+  };
+}
+
+module.exports = {
+  analyzeTokenWaste,
+  summarizeWindowEvents,
+};
+
+globalThis.GuardWaste=module.exports;})();
 (function(){const module={exports:{}};const exports=module.exports;const require=id=>id==="./usage-guard"?GuardPolicy:{};
 // Deterministic Multi-Subscription Value Optimizer (Claude + Codex + Antigravity/AGY + optional custom plans).
 // Zero Node-only imports so export-guard-demo.js can bundle this directly into public/guard.html.
@@ -2988,8 +3585,308 @@ function buildHeadline(strategy, primary, secondary, byId, nextUnlock) {
   return parts.join(' · ');
 }
 
+function buildResetSchedule(allSummaries, byId, reservePercent) {
+  const entries = [];
+  const pushWindow = (provider, quotaLabel, win, bankedCount = 0) => {
+    if (!win || !isFreshWindow(win)) return;
+    const rem = round1(win.remainingPercent);
+    const hrs = Number.isFinite(win.hoursLeft) ? round1(win.hoursLeft) : null;
+    const usable = round1(Math.max(0, rem - reservePercent));
+    const perDay = calcTargetPerDay(win, reservePercent);
+    const perHour = hrs && hrs > 0 ? round1(usable / Math.max(1, hrs)) : null;
+    const projUnused = calcProjectedUnused(win);
+    let phase = 'pace-steadily';
+    let guidance = `Target ~${perDay ?? 0}%/day until reset in ${formatSpan(hrs)}.`;
+    if (rem <= 0) {
+      phase = 'redeem-or-wait';
+      guidance = bankedCount > 0
+        ? `Exhausted — redeem 1 of ${bankedCount} banked reset credit${bankedCount === 1 ? '' : 's'} in /usage if urgent, or wait ${formatSpan(hrs)}.`
+        : `Exhausted — hold work on ${quotaLabel} until refill in ${formatSpan(hrs)}.`;
+    } else if (rem < 20 || usable <= 0) {
+      phase = 'conserve-for-reset';
+      guidance = `Only ${Math.round(rem)}% left (${formatSpan(hrs)} to reset) — step down to fast/cheap models and avoid parallel fan-out.`;
+    } else if ((projUnused !== null && projUnused >= 20) || (rem >= 35 && hrs !== null && hrs <= 48) || rem >= 55) {
+      phase = 'burn-surplus';
+      guidance = `${Math.round(rem)}% left with ${formatSpan(hrs)} to reset${projUnused !== null && projUnused >= 20 ? ` (~${Math.round(projUnused)}% projected unspent)` : ''} — route primary implementation, /swarm, or /goal here (~${perDay ?? 0}%/day).`;
+    }
+    entries.push({
+      provider,
+      quotaLabel,
+      windowId: win.windowId,
+      remainingPercent: rem,
+      usablePercent: usable,
+      hoursLeft: hrs,
+      resetAt: win.resetAt || null,
+      targetPercentPerDay: perDay,
+      targetPercentPerHour: perHour,
+      projectedUnusedAtReset: projUnused,
+      phase,
+      guidance,
+    });
+  };
+
+  for (const s of allSummaries) {
+    if (s.utilizationState === 'blocked') continue;
+    if (s.provider === 'agy') {
+      const q = s._meta?.agyQuotas || {};
+      if (q.geminiFresh && q.geminiPrimary) pushWindow('agy', 'AGY Gemini', q.geminiPrimary, 0);
+      if (q.cgFresh && q.cgPrimary) pushWindow('agy', 'AGY Claude/GPT', q.cgPrimary, 0);
+      continue;
+    }
+    const primaryWin = s._meta?.primaryWin || (s.windows || [])[0] || null;
+    pushWindow(s.provider, shortLabel(s, byId), primaryWin, s.bankedResets?.usableCount || 0);
+  }
+
+  entries.sort((a, b) => {
+    const ha = Number.isFinite(a.hoursLeft) ? a.hoursLeft : 99999;
+    const hb = Number.isFinite(b.hoursLeft) ? b.hoursLeft : 99999;
+    return ha - hb;
+  });
+  return entries;
+}
+
+function buildOptimizerRoleAndModes(byId, insights, reservePercent, workProfile = 'balanced') {
+  const candidates = [];
+  const urgency = (rem, hrs) => {
+    if (!Number.isFinite(rem) || rem <= 0) return -1;
+    const u = Math.max(0, rem - reservePercent);
+    if (u <= 0) return 0.05;
+    const h = Number.isFinite(hrs) && hrs > 0 ? Math.max(2, hrs) : 168;
+    const boost = h <= 24 && u >= 25 ? 2.2 : h <= 48 && u >= 40 ? 1.4 : 1.0;
+    return (u / h) * boost;
+  };
+  const classifyRem = (rem, hrs) => {
+    if (rem <= 0) return 'exhausted';
+    if (rem < 20) return 'hot';
+    if (rem >= 50 || (rem >= 30 && Number.isFinite(hrs) && hrs <= 48)) return 'surplus';
+    return 'on-pace';
+  };
+
+  const agy = byId.agy;
+  if (agy && agy.utilizationState !== 'blocked') {
+    const q = agy._meta?.agyQuotas || {};
+    if (q.geminiFresh && q.geminiPrimary && q.geminiPrimary.remainingPercent > 0) {
+      const rem = q.geminiPrimary.remainingPercent;
+      const hrs = q.geminiPrimary.hoursLeft;
+      const st = classifyRem(rem, hrs);
+      candidates.push({
+        trackId: 'agy-gemini',
+        provider: 'agy',
+        quotaLabel: 'AGY Gemini',
+        remainingPercent: rem,
+        hoursLeft: hrs,
+        sessionRemainingPercent: q.geminiSession ? q.geminiSession.remainingPercent : null,
+        state: st,
+        urgency: urgency(rem, hrs),
+        frontier: { model: 'gemini-4-carbon-high', effort: st === 'hot' ? 'medium' : 'high', cli: 'agy', slash: '/model gemini-4-carbon-high' },
+        balanced: { model: 'gemini-4-neon-medium', effort: 'medium', cli: 'agy', slash: '/model gemini-4-neon-medium' },
+        fast: { model: 'gemini-3.8-flash-medium', effort: 'low', cli: 'agy', slash: '/model gemini-3.8-flash-medium' },
+      });
+    }
+    if (q.cgFresh && q.cgPrimary && q.cgPrimary.remainingPercent > 0) {
+      const rem = q.cgPrimary.remainingPercent;
+      const hrs = q.cgPrimary.hoursLeft;
+      const st = classifyRem(rem, hrs);
+      candidates.push({
+        trackId: 'agy-claude-gpt',
+        provider: 'agy',
+        quotaLabel: 'AGY Claude/GPT',
+        remainingPercent: rem,
+        hoursLeft: hrs,
+        sessionRemainingPercent: q.cgSession ? q.cgSession.remainingPercent : null,
+        state: st,
+        urgency: urgency(rem, hrs),
+        frontier: { model: 'claude-opus-5-5-high', effort: st === 'hot' ? 'medium' : 'high', cli: 'agy', slash: '/model claude-opus-5-5-high' },
+        balanced: { model: 'claude-sonnet-5-medium', effort: 'medium', cli: 'agy', slash: '/model claude-sonnet-5-medium' },
+        fast: { model: 'claude-haiku-4-5', effort: 'low', cli: 'agy', slash: '/model claude-haiku-4-5' },
+      });
+    }
+  }
+
+  const codex = byId.codex;
+  if (codex && ['surplus', 'on-pace', 'hot'].includes(codex.utilizationState)) {
+    const st = codex.utilizationState;
+    const sess = (codex.windows || []).find((w) => w.windowMinutes < 1440) || null;
+    candidates.push({
+      trackId: 'codex',
+      provider: 'codex',
+      quotaLabel: 'Codex',
+      remainingPercent: codex.remainingPercent,
+      hoursLeft: codex.hoursLeft,
+      sessionRemainingPercent: sess ? sess.remainingPercent : null,
+      state: st,
+      urgency: urgency(codex.remainingPercent, codex.hoursLeft),
+      frontier: { model: 'gpt-6.2-sol', effort: st === 'hot' ? 'medium' : 'high', cli: `codex -m gpt-6.2-sol -c model_reasoning_effort="${st === 'hot' ? 'medium' : 'high'}"`, slash: '/model gpt-6.2-sol' },
+      balanced: { model: 'gpt-6.1-terra', effort: 'medium', cli: 'codex -m gpt-6.1-terra -c model_reasoning_effort="medium"', slash: '/model gpt-6.1-terra' },
+      fast: { model: 'gpt-6-luna', effort: 'low', cli: 'codex -m gpt-6-luna -c model_reasoning_effort="low"', slash: '/model gpt-6-luna' },
+    });
+  }
+
+  const claude = byId.claude;
+  if (claude && ['surplus', 'on-pace', 'hot'].includes(claude.utilizationState)) {
+    const st = claude.utilizationState;
+    const sess = (claude.windows || []).find((w) => w.windowMinutes < 1440) || null;
+    candidates.push({
+      trackId: 'claude',
+      provider: 'claude',
+      quotaLabel: 'Claude',
+      remainingPercent: claude.remainingPercent,
+      hoursLeft: claude.hoursLeft,
+      sessionRemainingPercent: sess ? sess.remainingPercent : null,
+      state: st,
+      urgency: urgency(claude.remainingPercent, claude.hoursLeft),
+      frontier: { model: 'opus', effort: st === 'hot' ? 'medium' : 'high', cli: 'claude --model opus', slash: '/model opus' },
+      balanced: { model: 'sonnet', effort: 'medium', cli: 'claude --model sonnet', slash: '/model sonnet' },
+      fast: { model: 'haiku', effort: 'low', cli: 'claude --model haiku', slash: '/model haiku' },
+    });
+  }
+
+  const rankState = { surplus: 0, 'on-pace': 1, hot: 2 };
+  candidates.sort((a, b) => rankState[a.state] - rankState[b.state] || b.urgency - a.urgency);
+
+  const implTrack = candidates[0] || null;
+  const orchTrack = candidates.find((c) => c.state !== 'hot') || implTrack;
+  const verTrack = (implTrack && candidates.find((c) => c.trackId !== implTrack.trackId && c.state !== 'hot'))
+    || (implTrack && candidates.find((c) => c.trackId !== implTrack.trackId))
+    || implTrack;
+
+  const pickSpec = (t, tier) => (t ? t[tier] : { model: null, effort: null, cli: 'npm run check -- --live', slash: null });
+  const orchSpec = pickSpec(orchTrack, orchTrack?.state === 'hot' ? 'balanced' : 'frontier');
+  const implSpec = pickSpec(implTrack, implTrack?.state === 'hot' ? 'fast' : 'balanced');
+  const verSpec = pickSpec(verTrack, verTrack?.state === 'surplus' ? 'balanced' : 'fast');
+  const gruntSpec = pickSpec(implTrack, 'fast');
+
+  const rolePlan = {
+    summary: implTrack
+      ? `Plan on ${orchTrack.quotaLabel} (${orchSpec.model}) · Implement fast on ${implTrack.quotaLabel} (${implSpec.model}) · Verify on ${verTrack.quotaLabel} (${verSpec.model})`
+      : 'Wait for a confirmed subscription reset before launching multi-role tasks.',
+    orchestrator: {
+      role: 'orchestrator',
+      provider: orchTrack?.provider || null,
+      quotaLabel: orchTrack?.quotaLabel || 'Wait for reset',
+      model: orchSpec.model,
+      effort: orchSpec.effort,
+      cliCommand: orchSpec.cli,
+      slashCommand: orchSpec.slash,
+      why: orchTrack
+        ? `Use ${orchSpec.model} (${orchSpec.effort}) for architecture & tricky decisions (${Math.round(orchTrack.remainingPercent)}% left, resets in ${formatSpan(orchTrack.hoursLeft)}).`
+        : 'No fresh subscription quota available.',
+    },
+    implementor: {
+      role: 'implementor',
+      provider: implTrack?.provider || null,
+      quotaLabel: implTrack?.quotaLabel || 'Wait for reset',
+      model: implSpec.model,
+      effort: implSpec.effort,
+      cliCommand: implSpec.cli,
+      slashCommand: implSpec.slash,
+      why: implTrack
+        ? `Run ${implSpec.model} (${implSpec.effort}) on ${implTrack.quotaLabel} (${Math.round(implTrack.remainingPercent)}% left, resets in ${formatSpan(implTrack.hoursLeft)}) to move fast, sip tokens, and use your most urgent quota.`
+        : 'No fresh subscription quota available.',
+    },
+    verifier: {
+      role: 'verifier',
+      provider: verTrack?.provider || null,
+      quotaLabel: verTrack?.quotaLabel || 'Wait for reset',
+      model: verSpec.model,
+      effort: verSpec.effort,
+      cliCommand: verSpec.cli,
+      slashCommand: verSpec.slash,
+      why: verTrack
+        ? `${verTrack.trackId !== implTrack?.trackId ? `Cross-check from ${verTrack.quotaLabel}` : `Review on ${verTrack.quotaLabel}`} (${verSpec.model}) to verify diffs & tests without Frontier burn.`
+        : 'No fresh subscription quota available.',
+    },
+    grunt: {
+      role: 'grunt',
+      provider: implTrack?.provider || null,
+      quotaLabel: implTrack?.quotaLabel || 'Wait for reset',
+      model: gruntSpec.model,
+      effort: gruntSpec.effort,
+      cliCommand: gruntSpec.cli,
+      slashCommand: gruntSpec.slash,
+      why: implTrack ? `Keep docs, search, and mechanical edits on ${gruntSpec.model} (low effort).` : 'No fresh subscription quota available.',
+    },
+  };
+
+  // Native vs Pi efficiency verdict
+  const coreUsable = ['claude', 'codex', 'agy'].map((id) => byId[id]).filter((p) => p && ['surplus', 'on-pace', 'hot'].includes(p.utilizationState));
+  const coreSurplus = coreUsable.filter((p) => p.utilizationState === 'surplus');
+  const maxRem = coreUsable.reduce((m, p) => Math.max(m, p.remainingPercent || 0), 0);
+  const bloatedTools = (insights?.providers || []).filter((r) => (r.metrics || []).some((m) => m.id === 'context' && m.percent >= 55)).length;
+  const piWins = (coreUsable.length >= 2 && coreSurplus.length === 0 && maxRem < 35) || bloatedTools >= 2 || (workProfile === 'goal' && coreUsable.length >= 2 && maxRem < 45);
+
+  const surfaceAdvice = {
+    recommended: piWins ? 'pi' : 'native',
+    headline: piWins
+      ? 'Pi Guard is more token-efficient right now (auto-failover + 16k tool trim + 120k compaction)'
+      : implTrack
+        ? `Native CLI (${implTrack.quotaLabel}) wins right now — direct prompt cache & native workflow`
+        : 'Refresh native readings before choosing a harness',
+    why: piWins
+      ? bloatedTools >= 2
+        ? '24h logs show >55% large-context burn across multiple tools — Pi Guard trims oversized tool output and compacts at 120k automatically.'
+        : 'No single subscription has >=35% headroom; Pi Guard stitches your remaining quotas automatically without mid-task stalls.'
+      : implTrack
+        ? `${implTrack.quotaLabel} has ${Math.round(implTrack.remainingPercent)}% left (${formatSpan(implTrack.hoursLeft)} to reset) — run native ${implTrack.provider.toUpperCase()} directly for full IDE/swarm features and native caching; switch to Pi Guard when quotas fragment below 35%.`
+        : 'Run npm run check -- --live to poll current quotas.',
+    command: piWins ? '/guard ' + workProfile : (implSpec.cli || 'npm run check'),
+  };
+
+  const swarmTarget = candidates.find((c) => c.state === 'surplus' && (c.sessionRemainingPercent === null || c.sessionRemainingPercent >= 35)) || implTrack;
+  const swarmWorkers = !swarmTarget
+    ? 0
+    : (swarmTarget.sessionRemainingPercent !== null && swarmTarget.sessionRemainingPercent < 30) || swarmTarget.state === 'hot'
+      ? 1
+      : swarmTarget.state === 'surplus' && swarmTarget.remainingPercent >= 60
+        ? 4
+        : swarmTarget.state === 'surplus'
+          ? 3
+          : 2;
+
+  const modeProfiles = {
+    fast: {
+      headline: codex?.utilizationState === 'surplus'
+        ? `Codex /fast sprint on gpt-6.1-terra (${Math.round(codex.remainingPercent)}% left)`
+        : implTrack
+          ? `${implTrack.quotaLabel} fast loop on ${implSpec.model} (keep /fast OFF on tight quotas)`
+          : 'Hold fast sprints until reset',
+      command: codex?.utilizationState === 'surplus' ? 'codex -m gpt-6.1-terra -c model_reasoning_effort="medium"' : implSpec.cli,
+      slashCommand: codex?.utilizationState === 'surplus' ? '/fast' : (codex?.utilizationState === 'hot' ? '/fast off' : implSpec.slash),
+    },
+    swarm: {
+      workers: swarmWorkers,
+      headline: swarmTarget
+        ? swarmWorkers >= 2
+          ? `${swarmWorkers}-worker parallel fan-out on ${swarmTarget.quotaLabel} (${swarmTarget.balanced.model} + ${swarmTarget.fast.model})`
+          : `Hold parallel fan-out — stay 1-worker on ${swarmTarget.quotaLabel}`
+        : 'Hold swarm fan-out until reset',
+      command: swarmTarget ? (swarmTarget.provider === 'agy' ? 'agy' : swarmTarget.fast.cli) : 'npm run check -- --live',
+      slashCommand: swarmTarget?.provider === 'agy' && swarmWorkers >= 2 ? '/swarm' : '/guard swarm',
+    },
+    teamwork: {
+      headline: rolePlan.summary,
+      command: implSpec.cli,
+      slashCommand: agy && ['surplus', 'on-pace'].includes(agy.utilizationState) ? '/teamwork' : '/guard teamwork',
+    },
+    goal: {
+      headline: implTrack
+        ? piWins
+          ? `Unattended Pi Guard (/guard goal) auto-rotating across ${candidates.length} open quotas`
+          : `Long-running /goal burn on ${implTrack.quotaLabel} (${Math.round(implTrack.remainingPercent)}% left, resets in ${formatSpan(implTrack.hoursLeft)})`
+        : 'Hold overnight goal runs until reset',
+      command: piWins
+        ? 'npm run go -- --unattended --watch'
+        : implSpec.cli,
+      slashCommand: implTrack?.provider === 'agy' && !piWins ? '/goal' : '/guard goal',
+    },
+  };
+
+  return { rolePlan, surfaceAdvice, modeProfiles };
+}
+
 function buildOptimizationPlan(plan, insights = null, now = Date.now()) {
   const reservePercent = Number.isFinite(plan?.policy?.reservePercent) ? plan.policy.reservePercent : 10;
+  const workProfile = plan?.policy?.workProfile || 'balanced';
   const coreSummaries = SUBSCRIPTION_IDS.map((id) => summarizeProvider(plan, id, reservePercent));
   const byId = Object.fromEntries(coreSummaries.map((s) => [s.provider, s]));
 
@@ -3020,6 +3917,8 @@ function buildOptimizationPlan(plan, insights = null, now = Date.now()) {
   const alerts = buildAlerts(ranked, byId, strategy);
   const quickCommands = buildQuickCommands(ranked, byId);
   const headline = buildHeadline(strategy, primary, secondary, byId, nextUnlock);
+  const resetSchedule = buildResetSchedule(allSummaries, byId, reservePercent);
+  const { rolePlan, surfaceAdvice, modeProfiles } = buildOptimizerRoleAndModes(byId, insights, reservePercent, workProfile);
 
   const providers = ranked.map(({ _meta, ...clean }) => clean);
   const customProviders = providers.filter((p) => p.custom);
@@ -3036,6 +3935,10 @@ function buildOptimizationPlan(plan, insights = null, now = Date.now()) {
     customProviders,
     recommendedOrder,
     quickCommands,
+    resetSchedule,
+    rolePlan,
+    modeProfiles,
+    surfaceAdvice,
     note: 'Deterministic multi-subscription pacing from live provider allowance windows. Allowances never combine across subscriptions; confirm resets with a fresh reading.',
   };
 }
@@ -3047,6 +3950,7 @@ globalThis.GuardOptimizer=module.exports;})();
 const {initialState,cleanPolicy,buildPlan,mergeObservations,cleanCustomProvider,cleanCustomProviders}=GuardPolicy;
 const {buildAdvice,applyAdvice}=GuardAdvice;
 const {buildOptimizationPlan}=GuardOptimizer;
+const {analyzeTokenWaste}=GuardWaste;
 function demoState(now = Date.now()) {
   const state = initialState();
   const settings = [['claude',82,86,48], ['codex',26.8,27,96], ['agy',15,16,24]];
@@ -3072,7 +3976,10 @@ playgroundState.bindings={claude:{provider:'claude-code',model:'example-claude-b
 applyAdvice(playgroundState);
 function playgroundView(){
   const plan=buildPlan(playgroundState);
-  return {demo:true,...plan,optimizer:buildOptimizationPlan(plan,playgroundState.insights),impact:GuardImpact.impactReport(playgroundState),harnesses:Object.entries({"pi":{"label":"Pi / Guard","gate":"Every routed model request","automatic":"Routing, effort caps, output limit requests, tool trimming, compaction, one loop repair","limits":"Only aispend/guard; in-flight work can overshoot. Codex subscription transport does not enforce the requested output ceiling."},"claude":{"label":"Claude Code hooks","gate":"Prompts, tools and post-tool batches","automatic":"Mode-aware allowance checks, tool-loop repair, fan-out blocking","limits":"No model routing or output replacement. Request count is a prompt/batch approximation; internal retries and compaction are outside this gate."},"codex":{"label":"Codex hooks","gate":"Prompts and tools","automatic":"Mode-aware allowance checks, tool-loop repair, fan-out blocking; model usage reporting","limits":"PreModelRequest is diagnostic only. Cannot stop every model call, clamp effort or compact automatically."},"agy":{"label":"Antigravity hooks","gate":"Before each invocation and tool","automatic":"Allowance/request/time gates, repeated-failure repair, fan-out blocking","limits":"No routing, automatic compaction, output trimming or exact token/cost telemetry in these hooks."}}).map(([id,value])=>({id,...value})),models:demoModels(),advice:buildAdvice(playgroundState),advisor:playgroundState.advisor,insights:playgroundState.insights,tasks:[],events:playgroundState.events};
+  const optimizer=buildOptimizationPlan(plan,playgroundState.insights);
+  const impact=GuardImpact.impactReport(playgroundState);
+  const waste=analyzeTokenWaste({events:[],insights:playgroundState.insights,optimizer,impact});
+  return {demo:true,...plan,optimizer,waste,impact,harnesses:Object.entries({"pi":{"label":"Pi / Guard","gate":"Every routed model request","automatic":"Routing, effort caps, output limit requests, tool trimming, compaction, one loop repair","limits":"Only aispend/guard; in-flight work can overshoot. Codex subscription transport does not enforce the requested output ceiling."},"claude":{"label":"Claude Code hooks","gate":"Prompts, tools and post-tool batches","automatic":"Mode-aware allowance checks, tool-loop repair, fan-out blocking","limits":"No model routing or output replacement. Request count is a prompt/batch approximation; internal retries and compaction are outside this gate."},"codex":{"label":"Codex hooks","gate":"Prompts and tools","automatic":"Mode-aware allowance checks, tool-loop repair, fan-out blocking; model usage reporting","limits":"PreModelRequest is diagnostic only. Cannot stop every model call, clamp effort or compact automatically."},"agy":{"label":"Antigravity hooks","gate":"Before each invocation and tool","automatic":"Allowance/request/time gates, repeated-failure repair, fan-out blocking","limits":"No routing, automatic compaction, output trimming or exact token/cost telemetry in these hooks."}}).map(([id,value])=>({id,...value})),models:demoModels(),advice:buildAdvice(playgroundState),advisor:playgroundState.advisor,insights:playgroundState.insights,tasks:[],events:playgroundState.events};
 }
 async function playgroundApi(route,body){
   if(route==='/api/state'||route==='/api/sync')return playgroundView();
@@ -3184,7 +4091,10 @@ $('optimizerCards').innerHTML=ordered.map(p=>{
     ((pb.commands||[]).length?'<div class="opt-chips">'+pb.commands.map(c=>'<button type="button" class="cmd-chip" data-copy="'+esc(c)+'">'+esc(c)+'</button>').join(' ')+'</div>':'')+
     '</div></article>';
 }).join('');
-$('optimizerQuick').innerHTML=(opt.quickCommands||[]).length?'<div class="opt-quick-head"><span class="tag">Copyable commands</span></div><div class="opt-quick-grid">'+opt.quickCommands.slice(0,4).map(q=>'<div class="opt-quick-item"><div class="row"><strong>'+esc(q.label||q.tool||'Command')+'</strong> <span class="caption">'+esc(q.tool||'')+'</span></div><button type="button" class="cmd-chip" data-copy="'+esc(q.command||'')+'">'+esc(q.command||'')+'</button>'+(q.why?'<p class="caption">'+esc(q.why)+'</p>':'')+'</div>').join('')+'</div>':'';
+const roleHtml=opt.rolePlan&&opt.rolePlan.implementor?.model?'<div class="opt-quick-head" style="margin-top:12px"><span class="tag">Auto-Role Split & Surface Verdict</span></div><div class="opt-quick-grid">'+['orchestrator','implementor','verifier'].map(r=>{const item=opt.rolePlan[r];return item?'<div class="opt-quick-item"><div class="row"><strong>'+esc(r[0].toUpperCase()+r.slice(1)+' · '+(item.quotaLabel||''))+'</strong> <span class="caption">'+esc(item.effort||'')+'</span></div><button type="button" class="cmd-chip" data-copy="'+esc(item.cliCommand||'')+'">'+esc(item.model||'—')+'</button><p class="caption">'+esc(item.why||'')+'</p></div>':'';}).join('')+(opt.surfaceAdvice?'<div class="opt-quick-item"><div class="row"><strong>Surface: '+esc(opt.surfaceAdvice.recommended==='pi'?'Pi Guard':'Native CLI')+'</strong></div><button type="button" class="cmd-chip" data-copy="'+esc(opt.surfaceAdvice.command||'')+'">'+esc(opt.surfaceAdvice.command||'npm run check')+'</button><p class="caption">'+esc(opt.surfaceAdvice.why||'')+'</p></div>':'')+'</div>':'';
+const wasteObj=data.waste;
+const wasteHtml=wasteObj?'<div class="opt-quick-head" style="margin-top:12px"><span class="tag">Efficiency Proof'+(wasteObj.efficiencyScore!=null?' · '+wasteObj.efficiencyScore+'/100':'')+'</span></div><p class="caption" style="margin:4px 0 8px">'+esc(wasteObj.proofHeadline||'')+'</p>'+(Array.isArray(wasteObj.leaks)&&wasteObj.leaks.length?'<div class="opt-quick-grid">'+wasteObj.leaks.slice(0,3).map(l=>'<div class="opt-quick-item"><div class="row"><strong>'+esc(l.title)+'</strong> <span class="caption">'+esc(l.severity)+'</span></div>'+(l.fixCommand?'<button type="button" class="cmd-chip" data-copy="'+esc(l.fixCommand)+'">'+esc(l.fixCommand)+'</button>':'')+'<p class="caption">'+esc(l.impactSummary||'')+'</p></div>').join('')+'</div>':''):'';
+$('optimizerQuick').innerHTML=((opt.quickCommands||[]).length?'<div class="opt-quick-head"><span class="tag">Copyable commands</span></div><div class="opt-quick-grid">'+opt.quickCommands.slice(0,4).map(q=>'<div class="opt-quick-item"><div class="row"><strong>'+esc(q.label||q.tool||'Command')+'</strong> <span class="caption">'+esc(q.tool||'')+'</span></div><button type="button" class="cmd-chip" data-copy="'+esc(q.command||'')+'">'+esc(q.command||'')+'</button>'+(q.why?'<p class="caption">'+esc(q.why)+'</p>':'')+'</div>').join('')+'</div>':'')+roleHtml+wasteHtml;
 $('optimizerNote').textContent=opt.note||'';
 }
 function render(data){current=data;$('error').classList.add('hidden');$('demoBanner').classList.toggle('hidden',!data.demo);$('updated').textContent=`Updated ${date(data.generatedAt)} · ${Intl.DateTimeFormat().resolvedOptions().timeZone}`;

@@ -2,6 +2,7 @@ const fs = require("fs");
 const path = require("path");
 
 const { buildWorkflowGuidance, buildSummary, parseAllUsage } = require("./ai-spend-dashboard-server");
+const { analyzeTokenWaste } = require("./guard-waste");
 
 const PUBLIC_INSIGHT_TITLES = new Set([
   "Claude dominates this range", "Codex dominates this range", "Antigravity dominates this range", "AGY dominates this range",
@@ -278,6 +279,42 @@ function buildPublicDemo(summary, sources, days) {
   const speedStats = sanitizeSpeedStats(summary.speedStats);
   const swarmStats = sanitizeSwarmStats(summary.swarmStats);
   const subagentStats = summary.subagentStats || {};
+
+  // Aggregate efficiency scorecard across deduplicated window events (strictly zero session IDs or paths).
+  const seenKeys = new Set();
+  const dedupedEvents = [];
+  for (const src of sources) {
+    for (const ev of src.events || []) {
+      const k = ev.dedupeKey || `${ev.provider}:${ev.sessionId}:${ev.turnIndex}:${ev.timestampMs}:${ev.totalTokens}`;
+      if (!seenKeys.has(k)) {
+        seenKeys.add(k);
+        dedupedEvents.push(ev);
+      }
+    }
+  }
+  const latestEventMs = dedupedEvents.reduce((m, e) => Math.max(m, Number(e.timestampMs || 0)), 0) || Date.now();
+  const rawWaste = analyzeTokenWaste({ events: dedupedEvents, now: latestEventMs });
+  const sc = rawWaste.scorecard || {};
+  const efficiency = {
+    efficiencyScore: rawWaste.efficiencyScore,
+    proofHeadline: String(rawWaste.proofHeadline || "").slice(0, 220),
+    baselineReady: Boolean(sc.baselineReady),
+    tokensPerTurn24h: sc.current24h?.tokensPerTurn ?? null,
+    tokensPerTurn7d: sc.baseline7d?.tokensPerTurn ?? null,
+    tokensPerTurnDeltaPct: sc.deltas?.tokensPerTurnDeltaPct ?? null,
+    preventableWastePct: sc.current24h?.preventableWastePct ?? null,
+    wasteDeltaPts: sc.deltas?.wasteDeltaPts ?? null,
+    workhorseSharePct: sc.current24h?.workhorseSharePct ?? null,
+    frontierSharePct: sc.current24h?.frontierSharePct ?? null,
+    topLeaks: (rawWaste.leaks || []).slice(0, 4).map((l) => ({
+      id: String(l.id || ""),
+      severity: ["high", "medium", "low"].includes(l.severity) ? l.severity : "medium",
+      provider: ["claude", "codex", "agy"].includes(l.provider) ? l.provider : null,
+      title: String(l.title || "").slice(0, 120),
+      fixCommand: l.fixCommand ? String(l.fixCommand).slice(0, 64) : null,
+    })),
+  };
+
   return {
     schema: "ai-spend-live-public-demo/v1",
     releaseVersion: require('../package.json').version,
@@ -286,6 +323,7 @@ function buildPublicDemo(summary, sources, days) {
     privacy: "Aggregate example only: no prompts, titles, paths, session IDs, environment values, or credentials.",
     coverageNote: "This example reflects supported local sources only; it is not an all-cloud or all-chat tracker.",
     coverage: sourceCoverage,
+    efficiency,
     totals: {
       tokens: summary.totals.totalTokens,
       turns: summary.totals.eventCount,

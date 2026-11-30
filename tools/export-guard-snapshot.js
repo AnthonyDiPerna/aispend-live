@@ -27,7 +27,68 @@ const stripPath = (value, maxLen = 220) => String(value == null ? '' : value).re
 const numOrNull = (value) => (value != null && Number.isFinite(Number(value)) ? Math.round(Number(value) * 10) / 10 : null);
 const ALLOWED_PROVIDERS = new Set(['claude', 'codex', 'agy']);
 
-async function loadState(url, stateDir) {
+async function buildLiveSnapshotState() {
+  const { collectLive } = require('./checkin-cli');
+  const { initialState, mergeObservations } = require('./usage-guard');
+  const { fetchClaudeUsage, fetchCodexUsage, fetchAgyUsage } = require('./usage-collectors');
+  const { parseAllUsage } = require('./ai-spend-dashboard-server');
+  const { buildUsageInsights } = require('./usage-insights');
+  const { analyzeTokenWaste } = require('./guard-waste');
+
+  const now = Date.now();
+  const st = initialState();
+  st.policy.autopilot = true;
+  for (const [prov, fn] of [['claude', () => fetchClaudeUsage({ now })], ['codex', () => fetchCodexUsage({ now })], ['agy', () => fetchAgyUsage({ now })]]) {
+    try {
+      const res = await fn();
+      if (Array.isArray(res?.observations) && res.observations.length) {
+        st.observations = mergeObservations(st.observations, res.observations, now);
+      }
+      if (res?.resetCredits) {
+        st.resetCredits = st.resetCredits || {};
+        st.resetCredits[prov] = res.resetCredits;
+      }
+    } catch {}
+  }
+  let insights = null;
+  let events = [];
+  try {
+    const sources = await parseAllUsage({ days: 7 });
+    const seen = new Set();
+    for (const s of sources) {
+      for (const e of s.events || []) {
+        const key = e.dedupeKey || `${e.provider}:${e.sessionId}:${e.turnIndex}:${e.timestampMs}:${e.totalTokens}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          events.push(e);
+        }
+      }
+    }
+    insights = buildUsageInsights(events, sources.flatMap((s) => s.sessions || []), now);
+  } catch {}
+
+  const plan = buildPlan(st, now);
+  const optMod = loadOptimizer();
+  const optimizer = optMod ? optMod.buildOptimizationPlan(plan, insights, now) : null;
+  const waste = analyzeTokenWaste({ events, insights, optimizer, now });
+  void collectLive;
+  return {
+    public: {
+      ...plan,
+      optimizer,
+      waste,
+      tasks: [],
+      events: [],
+      impact: {},
+      insights,
+      accounting: {},
+    },
+    source: 'live-collectors',
+  };
+}
+
+async function loadState(url, stateDir, forceLive = false) {
+  if (forceLive) return buildLiveSnapshotState();
   if (url) {
     try {
       const r = await fetch(new URL('/api/state', url), { signal: AbortSignal.timeout(5000) });
@@ -35,6 +96,7 @@ async function loadState(url, stateDir) {
     } catch {}
   }
   const file = path.join(stateDir, 'state.json');
+  if (!fs.existsSync(file)) return buildLiveSnapshotState();
   const raw = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
   const now = Date.now();
   const plan = buildPlan(raw, now);
@@ -42,10 +104,18 @@ async function loadState(url, stateDir) {
   const optimizer = optMod && typeof optMod.buildOptimizationPlan === 'function'
     ? optMod.buildOptimizationPlan(plan, raw.insights || null, now)
     : null;
+  let waste = raw.waste || null;
+  if (!waste) {
+    try {
+      const { analyzeTokenWaste } = require('./guard-waste');
+      waste = analyzeTokenWaste({ events: [], insights: raw.insights || null, optimizer, impact: raw.impact || null, now });
+    } catch {}
+  }
   return {
     public: {
       ...plan,
       optimizer,
+      waste,
       tasks: Object.values(raw.tasks || {}),
       events: raw.events || [],
       impact: raw.impact || {},
@@ -158,6 +228,50 @@ function sanitizeOptimizer(opt) {
       why: stripPath(q.why || '', 140),
     }))
     : [];
+  const sanitizeRoleSlot = (slot) => {
+    if (!slot || typeof slot !== 'object') return null;
+    return {
+      role: stripPath(slot.role || '', 24),
+      provider: ALLOWED_PROVIDERS.has(slot.provider) ? slot.provider : null,
+      quotaLabel: stripPath(slot.quotaLabel || '', 48),
+      model: slot.model ? stripPath(slot.model, 64) : null,
+      effort: slot.effort ? stripPath(slot.effort, 16) : null,
+      cliCommand: slot.cliCommand ? stripPath(slot.cliCommand, 96) : null,
+      slashCommand: slot.slashCommand ? stripPath(slot.slashCommand, 64) : null,
+      why: stripPath(slot.why || '', 200),
+    };
+  };
+  const rolePlan = opt.rolePlan && typeof opt.rolePlan === 'object'
+    ? {
+      summary: stripPath(opt.rolePlan.summary || '', 200),
+      orchestrator: sanitizeRoleSlot(opt.rolePlan.orchestrator),
+      implementor: sanitizeRoleSlot(opt.rolePlan.implementor),
+      verifier: sanitizeRoleSlot(opt.rolePlan.verifier),
+      grunt: sanitizeRoleSlot(opt.rolePlan.grunt),
+    }
+    : null;
+  const surfaceAdvice = opt.surfaceAdvice && typeof opt.surfaceAdvice === 'object'
+    ? {
+      recommended: opt.surfaceAdvice.recommended === 'pi' ? 'pi' : 'native',
+      headline: stripPath(opt.surfaceAdvice.headline || '', 160),
+      why: stripPath(opt.surfaceAdvice.why || '', 220),
+      command: opt.surfaceAdvice.command ? stripPath(opt.surfaceAdvice.command, 100) : null,
+    }
+    : null;
+  const resetSchedule = Array.isArray(opt.resetSchedule)
+    ? opt.resetSchedule
+      .filter((r) => r && ALLOWED_PROVIDERS.has(r.provider))
+      .slice(0, 6)
+      .map((r) => ({
+        provider: r.provider,
+        quotaLabel: stripPath(r.quotaLabel || '', 40),
+        remainingPercent: numOrNull(r.remainingPercent),
+        hoursLeft: numOrNull(r.hoursLeft),
+        targetPercentPerDay: numOrNull(r.targetPercentPerDay),
+        phase: stripPath(r.phase || 'pace-steadily', 32),
+        guidance: stripPath(r.guidance || '', 200),
+      }))
+    : [];
   return {
     headline: stripPath(opt.headline || '', 180),
     strategy: stripPath(opt.strategy || 'balanced', 24),
@@ -168,6 +282,45 @@ function sanitizeOptimizer(opt) {
     providers,
     alerts,
     quickCommands,
+    ...(rolePlan ? { rolePlan } : {}),
+    ...(surfaceAdvice ? { surfaceAdvice } : {}),
+    ...(resetSchedule.length ? { resetSchedule } : {}),
+  };
+}
+
+function sanitizeWaste(rawWaste) {
+  if (!rawWaste || typeof rawWaste !== 'object') return null;
+  const sc = rawWaste.scorecard || {};
+  const cleanBucket = (b) => b && typeof b === 'object' ? {
+    turns: Number.isFinite(Number(b.turns)) ? Math.round(Number(b.turns)) : 0,
+    tokensPerTurn: Number.isFinite(Number(b.tokensPerTurn)) ? Math.round(Number(b.tokensPerTurn)) : null,
+    medianTokensPerTurn: Number.isFinite(Number(b.medianTokensPerTurn)) ? Math.round(Number(b.medianTokensPerTurn)) : null,
+    cacheReusePct: numOrNull(b.cacheReusePct),
+    frontierSharePct: numOrNull(b.frontierSharePct),
+    workhorseSharePct: numOrNull(b.workhorseSharePct),
+    preventableWastePct: numOrNull(b.preventableWastePct),
+  } : null;
+  return {
+    efficiencyScore: Number.isFinite(Number(rawWaste.efficiencyScore)) ? Math.round(Number(rawWaste.efficiencyScore)) : null,
+    proofHeadline: stripPath(rawWaste.proofHeadline || '', 220),
+    scorecard: {
+      baselineReady: Boolean(sc.baselineReady),
+      current24h: cleanBucket(sc.current24h),
+      baseline7d: cleanBucket(sc.baseline7d),
+      deltas: {
+        tokensPerTurnDeltaPct: numOrNull(sc.deltas?.tokensPerTurnDeltaPct),
+        wasteDeltaPts: numOrNull(sc.deltas?.wasteDeltaPts),
+      },
+      subscriptionCapturePct: numOrNull(sc.subscriptionCapturePct),
+    },
+    leaks: Array.isArray(rawWaste.leaks) ? rawWaste.leaks.slice(0, 5).map((l) => ({
+      id: stripPath(l.id || '', 48),
+      severity: ['high', 'medium', 'low'].includes(l.severity) ? l.severity : 'medium',
+      provider: ALLOWED_PROVIDERS.has(l.provider) ? l.provider : null,
+      title: stripPath(l.title || '', 120),
+      impactSummary: stripPath(l.impactSummary || '', 180),
+      fixCommand: l.fixCommand ? stripPath(l.fixCommand, 64) : null,
+    })) : [],
   };
 }
 
@@ -253,6 +406,7 @@ function sanitize(state, source) {
     }
   }
   const optimizer = sanitizeOptimizer(rawOptimizer);
+  const waste = sanitizeWaste(state.waste);
 
   return {
     generatedAt: new Date(now).toISOString(),
@@ -260,6 +414,7 @@ function sanitize(state, source) {
     version: require('../package.json').version,
     policy: {
       usageMode: policy.usageMode,
+      autopilot: Boolean(policy.autopilot),
       providerOrder: policy.providerOrder,
       blockedProviders: policy.blockedProviders || [],
       reservePercent: policy.reservePercent,
@@ -274,6 +429,7 @@ function sanitize(state, source) {
     footer: footer(state, state.recommendedProvider || undefined),
     providers,
     ...(optimizer ? { optimizer } : {}),
+    ...(waste ? { waste } : {}),
     tasks,
     interventions,
     impact: {
@@ -291,7 +447,8 @@ async function main() {
   const url = flag('--url', process.env.AI_SPEND_GUARD_URL || 'http://127.0.0.1:9021');
   const stateDir = flag('--state-dir', process.env.AI_SPEND_GUARD_DIR || path.join(os.homedir(), '.aispend-live', 'guard'));
   const out = flag('--out', path.resolve(__dirname, '../public/guard-snapshot.json'));
-  const { public: state, source } = await loadState(url, stateDir);
+  const forceLive = process.argv.includes('--live');
+  const { public: state, source } = await loadState(url, stateDir, forceLive);
   const snapshot = sanitize(state, source);
   const text = JSON.stringify(snapshot, null, 1);
   if (/[A-Za-z]:\\|\/Users\/|\/home\//.test(text)) throw Error('Snapshot still contains a filesystem path');

@@ -1,10 +1,41 @@
 // Native hook adapter: send only hashes/counters to the local controller.
-const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),crypto=require('node:crypto');
 const {signature}=require('./usage-guard');
 const EVENTS={claude:{UserPromptSubmit:'prompt',PreToolUse:'pre-tool',PostToolUse:'post-tool',PostToolUseFailure:'post-tool',PostToolBatch:'batch',Stop:'stop'},codex:{UserPromptSubmit:'prompt',PreToolUse:'pre-tool',PostToolUse:'post-tool',PreModelRequest:'request',PostModelRequest:'usage',Stop:'stop'},agy:{PreInvocation:'request',PostInvocation:'usage',PreToolUse:'pre-tool',PostToolUse:'post-tool',Stop:'stop'}};
-function config(harness){
+
+function writeHookRunner(homeDir=os.homedir(),repoRoot=path.resolve(__dirname,'..')){
+  const metaDir=path.join(homeDir,'.aispend-live');
+  fs.mkdirSync(metaDir,{recursive:true});
+  const resolvedRepo=path.resolve(repoRoot);
+  fs.writeFileSync(path.join(metaDir,'repo-root.txt'),resolvedRepo+'\n','utf8');
+  const runnerPath=path.join(metaDir,'guard-hooks.js');
+  const runnerSrc=[
+    "'use strict';",
+    "// Move-proof Guard hook forwarder: resolves aispend-live across folder/drive moves and fails open if uninstalled.",
+    "const fs=require('node:fs'),os=require('node:os'),path=require('node:path');",
+    `const BAKED_REPO=${JSON.stringify(resolvedRepo)};`,
+    "function findHookImpl(){",
+    "  const home=os.homedir(),cands=[];",
+    "  if(process.env.AI_SPEND_HOME)cands.push(process.env.AI_SPEND_HOME.trim());",
+    "  try{const b=fs.readFileSync(path.join(home,'.aispend-live','repo-root.txt'),'utf8').trim();if(b)cands.push(b);}catch{}",
+    "  cands.push(BAKED_REPO);",
+    "  if(process.platform==='win32')for(const d of 'CDEFGHIJKLMNOPQRSTUVWXYZ')cands.push(d+':\\\\devland\\\\aispend-live');",
+    "  for(const sub of ['aispend-live','dev/aispend-live','code/aispend-live','src/aispend-live','devland/aispend-live'])cands.push(path.join(home,sub));",
+    "  for(const c of cands){if(!c)continue;const t=path.join(c,'tools','guard-hooks.js');try{if(fs.statSync(t).isFile()){try{fs.writeFileSync(path.join(home,'.aispend-live','repo-root.txt'),path.resolve(c)+'\\n','utf8');}catch{}return t;}}catch{}}",
+    "  return null;",
+    "}",
+    "const target=findHookImpl();",
+    "if(!target){if(process.argv[2]==='run')process.stdout.write('{}');process.exit(0);}",
+    "require(target).cli(process.argv.slice(2));",
+    "",
+  ].join('\n');
+  fs.writeFileSync(runnerPath,runnerSrc,'utf8');
+  return runnerPath;
+}
+
+function config(harness,scriptFile=__filename){
   if(!EVENTS[harness])throw Error('Choose claude, codex or agy');
-  const file=__filename.replaceAll('\\','/');
+  const file=scriptFile.replaceAll('\\','/');
   if(/["`$\r\n]/.test(file))throw Error('Install Guard in a path without shell metacharacters');
   const hooks={};
   for(const event of Object.keys(EVENTS[harness])){
@@ -37,7 +68,10 @@ function output(harness,event,result){
     return {};
   }
   if(['PreModelRequest','PostModelRequest','PostToolUse','PostToolUseFailure','Stop'].includes(event))return {};
-  if(!blocked)return {};
+  if(!blocked){
+    if(event==='UserPromptSubmit' && result.coachingNote)return {hookSpecificOutput:{hookEventName:'UserPromptSubmit',additionalContext:result.coachingNote}};
+    return {};
+  }
   if(event==='PreToolUse')return {hookSpecificOutput:{hookEventName:event,permissionDecision:'deny',permissionDecisionReason:reason}};
   return {continue:false,stopReason:reason,decision:'block',reason};
 }
@@ -51,8 +85,12 @@ async function run(harness,event,input,fetcher=fetch){
   }catch{decision={action:'pause',reason:'Guard could not verify the work budget. Start or repair the local controller before continuing.'};}
   return output(harness,event,decision);
 }
-function install(harness,project){
-  const generated=config(harness),root=path.resolve(project);
+function install(harness,project,options={}){
+  const root=path.resolve(project);
+  const inTmp=root.startsWith(path.resolve(os.tmpdir()));
+  const useRunner=Boolean(options.homeDir) || !inTmp;
+  const scriptTarget=useRunner?writeHookRunner(options.homeDir||os.homedir(),options.repoRoot||path.resolve(__dirname,'..')):__filename;
+  const generated=config(harness,scriptTarget);
   const file=path.join(root,harness==='claude'?'.claude/settings.local.json':harness==='codex'?'.codex/hooks.json':'.agents/hooks.json');
   const previous=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{};
   let merged;
@@ -66,20 +104,23 @@ function install(harness,project){
   const tmp=file+'.'+process.pid+'.tmp';fs.writeFileSync(tmp,JSON.stringify(merged,null,2)+'\n');fs.renameSync(tmp,file);
   return file;
 }
-if(require.main===module)(async()=>{
-  const [action,harness,event,...rest]=process.argv.slice(2);
-  if(action==='config'){console.log(JSON.stringify(config(harness),null,2));return;}
-  if(action==='install'){
-    if(event!=='--project'||rest.length!==1)throw Error('Usage: install <claude|codex|agy> --project <directory>');
-    console.log('Installed '+install(harness,rest[0])+'. Restart the harness, review /hooks and trust the Guard hooks. See integrations/native/README.md for coverage.');return;
-  }
-  if(action!=='run')throw Error('Usage: guard-hooks.js config|install|run <claude|codex|agy>');
-  let raw='';for await(const chunk of process.stdin){raw+=chunk;if(raw.length>4*1024*1024)throw Error('Hook input too large');}
-  let result;try{result=await run(harness,event,JSON.parse(raw));}catch{result=output(harness,event,{action:'pause',reason:'Guard could not read this hook event.'});}
-  process.stdout.write(JSON.stringify(result));
-})().catch(error=>{
-  const [action,harness,event]=process.argv.slice(2);
-  if(action==='run' && EVENTS[harness]?.[event])process.stdout.write(JSON.stringify(output(harness,event,{action:'pause',reason:'Guard could not process this hook event. Check local setup before continuing.'})));
-  else {process.stderr.write(error.message+'\n');process.exitCode=2;}
-});
-module.exports={config,normalize,output,run,install};
+function cli(argv=process.argv.slice(2)){
+  return (async()=>{
+    const [action,harness,event,...rest]=argv;
+    if(action==='config'){console.log(JSON.stringify(config(harness),null,2));return;}
+    if(action==='install'){
+      if(event!=='--project'||rest.length!==1)throw Error('Usage: install <claude|codex|agy> --project <directory>');
+      console.log('Installed '+install(harness,rest[0])+'. Restart the harness, review /hooks and trust the Guard hooks. See integrations/native/README.md for coverage.');return;
+    }
+    if(action!=='run')throw Error('Usage: guard-hooks.js config|install|run <claude|codex|agy>');
+    let raw='';for await(const chunk of process.stdin){raw+=chunk;if(raw.length>4*1024*1024)throw Error('Hook input too large');}
+    let result;try{result=await run(harness,event,JSON.parse(raw));}catch{result=output(harness,event,{action:'pause',reason:'Guard could not read this hook event.'});}
+    process.stdout.write(JSON.stringify(result));
+  })().catch(error=>{
+    const [action,harness,event]=argv;
+    if(action==='run' && EVENTS[harness]?.[event])process.stdout.write(JSON.stringify(output(harness,event,{action:'pause',reason:'Guard could not process this hook event. Check local setup before continuing.'})));
+    else {process.stderr.write(error.message+'\n');process.exitCode=2;}
+  });
+}
+if(require.main===module)cli();
+module.exports={config,normalize,output,run,install,writeHookRunner,cli};

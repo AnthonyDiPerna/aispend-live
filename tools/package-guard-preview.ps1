@@ -34,16 +34,21 @@ $guardFiles += @(
   'guard-accounting.js',
   'guard-advisor.js',
   'guard-advisor-test.js',
+  'guard-autopilot-test.js',
   'guard-continuity-test.js',
+  'guard-go.js',
   'guard-handoff.js',
   'guard-hooks.js',
   'guard-impact.js',
+  'guard-launch.js',
   'guard-learning.js',
   'guard-native.js',
   'guard-recovery-test.js',
   'guard-rejection.js',
   'guard-rejection-test.js',
+  'guard-roles.js',
   'guard-statusline.js',
+  'guard-waste.js',
   'guard-watchdog.js',
   'guard-watchdog-test.js',
   'record-guard-demo.cjs',
@@ -92,4 +97,7 @@ try {
   }
 } finally { $guardZip.Dispose() }
 Move-Item -LiteralPath $guardTempArchive -Destination $guardArchivePath -Force
-Write-Output "Packaged $($guardFiles.Count) explicitly selected source files. No runtime, auth, session or private state directories are included."
+$pkgJson = Get-Content -LiteralPath (Join-Path $guardRoot 'package.json') -Raw | ConvertFrom-Json
+$versionedZip = Join-Path $guardRoot ("public/ai-spend-live-$($pkgJson.version)-source.zip")
+Copy-Item -LiteralPath $guardArchivePath -Destination $versionedZip -Force
+Write-Output "Packaged $($guardFiles.Count) explicitly selected source files into ai-spend-live-guard-preview.zip and ai-spend-live-$($pkgJson.version)-source.zip. No runtime, auth, session or private state directories are included."

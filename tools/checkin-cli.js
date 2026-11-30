@@ -52,6 +52,21 @@ function parseArgs(argv = process.argv.slice(2)) {
       const file = arg.slice('--custom='.length).trim();
       if (!file) throw new Error('--custom requires a JSON file path');
       opts.customFile = file;
+    } else if (arg === '--waste') {
+      opts.waste = true;
+    } else if (arg === '--mode') {
+      const m = String(argv[i + 1] || '').toLowerCase();
+      if (!['balanced', 'fast', 'swarm', 'teamwork', 'goal'].includes(m)) {
+        throw new Error('--mode requires balanced, fast, swarm, teamwork, or goal');
+      }
+      opts.mode = m;
+      i++;
+    } else if (arg.startsWith('--mode=')) {
+      const m = arg.slice('--mode='.length).trim().toLowerCase();
+      if (!['balanced', 'fast', 'swarm', 'teamwork', 'goal'].includes(m)) {
+        throw new Error('--mode requires balanced, fast, swarm, teamwork, or goal');
+      }
+      opts.mode = m;
     } else if (arg === '--watch') {
       const next = argv[i + 1];
       if (next && /^\d+(?:\.\d+)?$/.test(next)) {
@@ -83,6 +98,8 @@ function usageText() {
     '  --json              Emit machine-readable JSON (no ANSI colors)',
     '  --watch [seconds]   Refresh continuously (default: 60s, min: 5s)',
     '  --knobs             Show all tuning knobs with detailed rationale',
+    '  --mode <profile>    Focus on fast, swarm, teamwork, goal, or balanced profile',
+    '  --waste             Run 7-day vs 24h token waste & efficiency scorecard audit',
     '  --compact           Compact layout (condense tuning knobs and extra guidance)',
     '  --no-knobs          Hide per-harness tuning knobs',
     '  --no-color          Disable ANSI terminal colors',
@@ -201,6 +218,7 @@ async function fetchFromController(guardUrl, { fetchImpl = fetch, timeoutMs = 15
     recommendedProvider: data.recommendedProvider ?? data.optimizer?.primaryProvider ?? null,
     customProviders: data.customProviders || data.optimizer?.customProviders || [],
     optimizer: data.optimizer,
+    waste: data.waste || null,
     windows: data.windows || null,
     collectors: data.collectors || {},
   };
@@ -454,6 +472,56 @@ function renderTerminal(data, { color = false, knobs = 'default', compact = fals
     lines.push('');
   }
 
+  if (opt.rolePlan && opt.rolePlan.orchestrator?.model && !compact) {
+    lines.push(p.bold('Auto-Role Split (Plan Frontier · Build Fast · Cross-Verify)'));
+    const rp = opt.rolePlan;
+    lines.push(`  ${p.magenta('[ORCHESTRATOR]')} ${p.bold(`${rp.orchestrator.quotaLabel} · ${rp.orchestrator.model}`)}  ${p.dim(rp.orchestrator.cliCommand || '')}`);
+    lines.push(`  ${p.green('[IMPLEMENTOR] ')} ${p.bold(`${rp.implementor.quotaLabel} · ${rp.implementor.model}`)}  ${p.dim(rp.implementor.cliCommand || '')}`);
+    lines.push(`  ${p.cyan('[VERIFIER]    ')} ${p.bold(`${rp.verifier.quotaLabel} · ${rp.verifier.model}`)}  ${p.dim(rp.verifier.cliCommand || '')}`);
+    if (opt.surfaceAdvice?.headline) {
+      const sTag = opt.surfaceAdvice.recommended === 'pi' ? p.yellow('[PI GUARD]') : p.green('[NATIVE]  ');
+      lines.push(`  ${sTag}     ${opt.surfaceAdvice.headline}`);
+    }
+    lines.push('');
+  }
+
+  if (opt.modeProfiles && !compact) {
+    lines.push(p.bold('Work Profiles (fast · swarm · teamwork · goal)'));
+    for (const mKey of ['fast', 'swarm', 'teamwork', 'goal']) {
+      const mp = opt.modeProfiles[mKey];
+      if (!mp) continue;
+      const mTag = `[${mKey.toUpperCase()}]`.padEnd(11, ' ');
+      lines.push(`  ${p.cyan(mTag)} ${mp.headline}${mp.slashCommand ? `  ${p.dim(`(${mp.slashCommand})`)}` : ''}`);
+    }
+    lines.push('');
+  }
+
+  if (Array.isArray(opt.resetSchedule) && opt.resetSchedule.length && !compact) {
+    lines.push(p.bold('Reset Burn-Down Schedule (Soonest First)'));
+    for (const r of opt.resetSchedule.slice(0, 5)) {
+      const ph = r.phase === 'burn-surplus' ? p.green('[BURN SURPLUS]') : r.phase === 'conserve-for-reset' ? p.yellow('[CONSERVE]    ') : r.phase === 'redeem-or-wait' ? p.red('[WAIT/REDEEM] ') : p.cyan('[ON PACE]     ');
+      lines.push(`  ${ph} ${p.bold(r.quotaLabel.padEnd(15, ' '))} ${p.dim(`in ${formatSpan(r.hoursLeft)}`.padEnd(10, ' '))} ${r.guidance}`);
+    }
+    lines.push('');
+  }
+
+  if (data.waste) {
+    const w = data.waste;
+    const scoreStr = w.efficiencyScore !== null && w.efficiencyScore !== undefined ? ` (Score: ${w.efficiencyScore}/100)` : '';
+    lines.push(p.bold(`Token Efficiency & Leak Audit${scoreStr}`));
+    if (w.proofHeadline) lines.push(`  ${p.cyan('Proof:')} ${w.proofHeadline}`);
+    if (Array.isArray(w.leaks) && w.leaks.length) {
+      for (const leak of w.leaks.slice(0, compact ? 2 : 5)) {
+        const sev = leak.severity === 'high' ? p.red('[HIGH LEAK]') : leak.severity === 'medium' ? p.yellow('[MED LEAK] ') : p.dim('[LOW LEAK] ');
+        lines.push(`  ${sev} ${p.bold(leak.title)}${leak.fixCommand ? `  ${p.cyan(`→ ${leak.fixCommand}`)}` : ''}`);
+        if (!compact && leak.impactSummary) lines.push(`              ${p.dim(leak.impactSummary)}`);
+      }
+    } else if (w.scorecard?.current24h?.turns > 0) {
+      lines.push(`  ${p.green('[CLEAN]')} Zero major preventable token leaks detected in the last 24h.`);
+    }
+    lines.push('');
+  }
+
   if (opt.alerts && opt.alerts.length) {
     lines.push(p.bold('Alerts & Opportunities'));
     for (const a of opt.alerts.slice(0, compact ? 3 : 5)) {
@@ -485,6 +553,37 @@ async function runCli(argv = process.argv.slice(2)) {
 
   const executeOnce = async (clearScreen = false) => {
     const result = await fetchCheckin(opts);
+    if (opts.mode && result.optimizer) {
+      const stateProxy = { policy: { workProfile: opts.mode } };
+      result.selectedMode = opts.mode;
+      result.modeDetail = result.optimizer.modeProfiles?.[opts.mode] || null;
+      void stateProxy;
+    }
+    if (opts.waste && (!result.waste || !result.waste.scorecard?.current24h?.turns)) {
+      try {
+        const { parseAllUsage } = require('./ai-spend-dashboard-server');
+        const { buildUsageInsights } = require('./usage-insights');
+        const { analyzeTokenWaste } = require('./guard-waste');
+        const sources = await parseAllUsage({ days: 7 });
+        const seen = new Set();
+        const events = [];
+        for (const s of sources) {
+          for (const e of s.events || []) {
+            const key = e.dedupeKey || `${e.provider}:${e.sessionId}:${e.turnIndex}:${e.timestampMs}:${e.totalTokens}`;
+            if (!seen.has(key)) {
+              seen.add(key);
+              events.push(e);
+            }
+          }
+        }
+        const now = Date.now();
+        const insights = buildUsageInsights(events, sources.flatMap((s) => s.sessions || []), now);
+        result.waste = analyzeTokenWaste({ events, insights, optimizer: result.optimizer, now });
+      } catch {
+        const { analyzeTokenWaste } = require('./guard-waste');
+        result.waste = analyzeTokenWaste({ events: [], insights: null, optimizer: result.optimizer });
+      }
+    }
     if (opts.json) {
       process.stdout.write(JSON.stringify(result, null, 2) + '\n');
       return result;
@@ -525,6 +624,13 @@ async function runCli(argv = process.argv.slice(2)) {
 }
 
 if (require.main === module) {
+  if (!process.env.AI_SPEND_GUARD_DIR) {
+    try {
+      const metaDir = path.join(os.homedir(), '.aispend-live');
+      fs.mkdirSync(metaDir, { recursive: true });
+      fs.writeFileSync(path.join(metaDir, 'repo-root.txt'), path.resolve(__dirname, '..') + '\n', 'utf8');
+    } catch {}
+  }
   runCli().catch((err) => {
     process.stderr.write(`Error: ${err.message}\n`);
     process.exitCode = 1;

@@ -1,4 +1,4 @@
-param(
+﻿param(
   [string]$ProjectPath = (Get-Location).Path,
   [string]$RuntimeDirectory,
   [string]$BridgeDirectory,
@@ -18,8 +18,13 @@ if (!$StateDirectory) { $StateDirectory = Join-Path $guardRepo '.guard-data/cont
 $guardCli = Join-Path $RuntimeDirectory 'node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js'
 $guardBridge = Join-Path $BridgeDirectory 'src/index.ts'
 if (!(Test-Path -LiteralPath $guardCli) -or !(Test-Path -LiteralPath $guardBridge)) {
-  throw 'Install the pinned Pi runtime and official Claude bridge first. See integrations/pi/README.md.'
+  throw 'Portable Pi runtime is not installed yet. Run "npm run pi:setup" in aispend-live first (or see integrations/pi/README.md).'
 }
+try {
+  $metaDir = Join-Path $HOME '.aispend-live'
+  $null = New-Item -ItemType Directory -Force -Path $metaDir
+  [IO.File]::WriteAllText((Join-Path $metaDir 'repo-root.txt'), $guardRepo + "`n")
+} catch { }
 $null = New-Item -ItemType Directory -Force -Path $AgentDirectory,$StateDirectory
 $guardSettings = Join-Path $AgentDirectory 'settings.json'
 if (!(Test-Path -LiteralPath $guardSettings)) {
@@ -41,6 +46,9 @@ if (!$guardHealth) {
   }
   if (!$guardHealth) { throw 'The controller did not start. Inspect server-error.log in the state directory.' }
 }
+try {
+  $null = Invoke-RestMethod -Method Post -Uri "$env:AI_SPEND_GUARD_URL/api/policy" -ContentType 'application/json' -Body '{"autoTune":true,"autoRecover":true,"autopilot":true}' -TimeoutSec 2
+} catch { }
 $guardArgs = @($guardCli, '--no-extensions', '-e', $guardBridge)
 # Optional Antigravity bridge: routes antigravity/* models through the official agy acp server on the login agy already holds.
 $agyBridge = Join-Path $RuntimeDirectory 'node_modules/@estebanforge/pi-antigravity-bridge/extensions/index.ts'
@@ -53,6 +61,6 @@ $guardArgs += @('-e', (Join-Path $PSScriptRoot 'index.ts'), '--model', 'aispend/
 if ($ListModels) { $guardArgs += '--list-models' }
 elseif ($Resume) { $guardArgs += '--continue' }
 if ($Prompt) { $guardArgs += @('--', $Prompt) }
-Write-Host 'AI Spend Guard: http://127.0.0.1:9021 · /guard to connect · /guard-hold to stop automatic resumption'
+Write-Host 'AI Spend Guard active (Autopilot ON) · http://127.0.0.1:9021 · just type your task (/guard check · /guard waste)'
 Push-Location -LiteralPath $ProjectPath
 try { & node.exe @guardArgs } finally { Pop-Location }

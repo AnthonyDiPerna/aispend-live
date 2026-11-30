@@ -7,10 +7,12 @@ const {initialState, cleanPolicy, cleanCustomProvider, cleanCustomProviders, MAX
 const {createCollector,fetchClaudeUsage,fetchCodexUsage,fetchAgyUsage,readStatusFile}=require('./usage-collectors');
 const {accounting,checkApiBudget}=require('./guard-accounting');
 const {buildAdvice,applyAdvice,defaultBindings}=require('./guard-advisor');
-const {recordLesson,learn,undo,learningView}=require('./guard-learning');
+const {recordLesson,learn,undo,learningView,routePenalties}=require('./guard-learning');
 const {recordImpact,attributeTrimReplay,impactReport}=require('./guard-impact');
 const {nativeEvent,COVERAGE}=require('./guard-native');
 const {buildOptimizationPlan}=require('./subscription-optimizer');
+const {classifyTaskRole,pickDiscoveredModelForRole,recommendedEffortForRole}=require('./guard-roles');
+const {analyzeTokenWaste}=require('./guard-waste');
 const {Worker}=require('node:worker_threads');
 
 const MAX_BODY = 128 * 1024;
@@ -187,13 +189,37 @@ function createGuardServer(options={}) {
   const touchWindow=id=>{windows.set(id,now());for(const [k,v] of windows)if(now()-v>WINDOW_MS*5)windows.delete(k);};
   const windowsView=()=>{const t=now();const active=[...windows.entries()].filter(([,v])=>t-v<=WINDOW_MS);const slots=cleanPolicy(state.policy).maxConcurrentRequests;const inFlight=[...leases.values()].filter(l=>l.expiresAt>t).length;
     return {active:active.length,slots,inFlight,waiting:Math.max(0,active.filter(([id])=>state.tasks[id]?.status==='pause').length),ids:active.map(([id])=>id.slice(0,8))};};
+  const buildWasteView=(plan,optimizer,impact,t)=>{
+    const liveWaste=analyzeTokenWaste({events:[],insights:state.insights||null,optimizer,impact,now:t});
+    if(!state.waste)return liveWaste;
+    const seen=new Set();
+    const mergedLeaks=[];
+    for(const leak of [...(state.waste.leaks||[]),...(liveWaste.leaks||[])]){
+      if(!leak || seen.has(leak.id))continue;
+      seen.add(leak.id);mergedLeaks.push(leak);
+    }
+    const sevRank={high:0,medium:1,low:2};
+    mergedLeaks.sort((a,b)=>(sevRank[a.severity]??3)-(sevRank[b.severity]??3) || (b.wastedTokens||0)-(a.wastedTokens||0));
+    return {
+      ...state.waste,
+      generatedAt:new Date(t).toISOString(),
+      leaks:mergedLeaks.slice(0,8),
+      scorecard:{
+        ...(state.waste.scorecard||liveWaste.scorecard),
+        subscriptionCapturePct:liveWaste.scorecard.subscriptionCapturePct,
+        guardMeasured:liveWaste.scorecard.guardMeasured,
+      },
+    };
+  };
   const publicState=()=>{
     const t=now();
     syncCustomProviders(t);
     const plan=buildPlan(state,t);
-    return {demo:Boolean(options.demo),...plan,optimizer:buildOptimizationPlan(plan,state.insights || null,t),windows:windowsView(),collectors:Object.fromEntries(Object.entries(collectors).map(([key,c])=>[key,c.view()])),providerMeta:state.providerMeta || {},
-      accounting:accounting(state,leases,t),impact:impactReport(state),learning:learningView(state,t),insights:state.insights || null,reportedInsights:state.reportedInsights || {},advice:buildAdvice(state,t),advisor:state.advisor || null,
-      models:[...models.values()], tasks:Object.values(state.tasks).map(({id,requests,totalTokens,status,provider,updatedAt,removedChars,startedAt,contextTokens,thinkingLevel,subagentCalls,costEstimateUsd,unknownCostRequests})=>({id,requests,totalTokens,status,provider,updatedAt,removedChars,startedAt,contextTokens,thinkingLevel,subagentCalls,costEstimateUsd,unknownCostRequests})),
+    const optimizer=buildOptimizationPlan(plan,state.insights || null,t);
+    const impact=impactReport(state);
+    return {demo:Boolean(options.demo),...plan,optimizer,waste:buildWasteView(plan,optimizer,impact,t),windows:windowsView(),collectors:Object.fromEntries(Object.entries(collectors).map(([key,c])=>[key,c.view()])),providerMeta:state.providerMeta || {},
+      accounting:accounting(state,leases,t),impact,learning:learningView(state,t),insights:state.insights || null,reportedInsights:state.reportedInsights || {},advice:buildAdvice(state,t),advisor:state.advisor || null,
+      models:[...models.values()], tasks:Object.values(state.tasks).map(({id,requests,totalTokens,status,provider,role,updatedAt,removedChars,startedAt,contextTokens,thinkingLevel,subagentCalls,costEstimateUsd,unknownCostRequests})=>({id,requests,totalTokens,status,provider,role:role||null,updatedAt,removedChars,startedAt,contextTokens,thinkingLevel,subagentCalls,costEstimateUsd,unknownCostRequests})),
       harnesses:Object.entries(COVERAGE).map(([id,coverage])=>({id,...coverage,...state.harnesses?.[id]})),events:state.events, lastSyncAt,syncError};
   };
   broadcast=()=>{if(!clients.size)return;const data='data: '+JSON.stringify(publicState())+'\n\n';for(const client of clients)if(client.writableLength>1024*1024){clients.delete(client);client.destroy();}else client.write(data);};
@@ -230,11 +256,14 @@ function createGuardServer(options={}) {
         const t=now();
         syncCustomProviders(t);
         const plan=buildPlan(state,t);
+        const optimizer=buildOptimizationPlan(plan,state.insights || null,t);
+        const impact=impactReport(state);
         return reply(res,200,{
           generatedAt:plan.generatedAt,
           recommendedProvider:plan.recommendedProvider,
           customProviders:plan.customProviders,
-          optimizer:buildOptimizationPlan(plan,state.insights || null,t),
+          optimizer,
+          waste:buildWasteView(plan,optimizer,impact,t),
           windows:windowsView(),
           collectors:Object.fromEntries(Object.entries(collectors).map(([key,c])=>[key,c.view()])),
         });
@@ -343,7 +372,25 @@ function createGuardServer(options={}) {
         if(options.demo) return reply(res,403,{error:'Demo cannot authorize real model requests'});
         const id=safeTaskId(data.taskId);touchWindow(id);
         const task=state.tasks[id] || {id,requests:0,totalTokens:0,removedChars:0};
-        const plan=buildPlan(state,now());
+        const tNow=now();
+        const activeLeasesByProvider={};
+        for(const l of leases.values()){
+          if(l.expiresAt>tNow && l.taskId!==id && l.provider)activeLeasesByProvider[l.provider]=(activeLeasesByProvider[l.provider]||0)+1;
+        }
+        let planState=state;
+        if(state.policy?.autopilot){
+          const agyWins=(state.observations||[]).filter(o=>o.provider==='agy');
+          const gemObs=agyWins.filter(o=>(o.modelFamily||'').startsWith('gemini')||o.windowId.startsWith('gemini')).pop();
+          const cgObs=agyWins.filter(o=>o.modelFamily==='claude-gpt'||o.windowId.startsWith('claude-gpt')).pop();
+          if(gemObs && cgObs){
+            const wanted=Array.isArray(data.availableModels)?new Set(data.availableModels):null;
+            const urg=o=>{const u=Math.max(0,100-o.usedPercent-(state.policy.reservePercent??10));const h=Math.max(2,(Date.parse(o.resetAt)-tNow)/3600000);return u<=0?0:(u/h)*(h<=24&&u>=25?2.2:1);};
+            const wantCg=urg(cgObs)>urg(gemObs);
+            const matchModel=[...models.values()].find(m=>m.group==='agy'&&m.auth==='subscription'&&(!wanted||wanted.has(m.provider+'/'+m.id))&&(wantCg?!/gemini|neon|carbon|argon|hydrogen|flash/i.test(m.id):/gemini|neon|carbon|argon|hydrogen|flash/i.test(m.id)));
+            if(matchModel)planState={...state,bindings:{...state.bindings,agy:{provider:matchModel.provider,model:matchModel.id}}};
+          }
+        }
+        const plan=buildPlan(planState,tNow);
         const SOFT=['request-budget','time-budget','token-budget'];
         const judge=()=>decide(plan,{...task,...{
           currentProvider:data.currentProvider,continuation:Boolean(data.continuation),
@@ -352,7 +399,8 @@ function createGuardServer(options={}) {
           availableModels:Array.isArray(data.availableModels)?data.availableModels:undefined,
           preferredProvider:['claude','codex','agy'].includes(data.preferredProvider)?data.preferredProvider:undefined,
           preferredModel:typeof data.preferredModel==='string' && data.preferredModel.length<=80?data.preferredModel:undefined,
-        }},now());
+          activeLeasesByProvider,
+        }},tNow);
         let decision=judge();
         // Model fallback: when no configured route has allowance, try the other models Pi has on each
         // subscription in priority order (a family window such as Argon can be empty while Hydrogen or
@@ -368,62 +416,95 @@ function createGuardServer(options={}) {
             if((plan.policy.blockedProviders||[]).includes(group) || !exhausted.has(group))continue;
             const current=state.bindings?.[group];
             for(const m of [...models.values()].filter(m=>m.group===group && m.auth==='subscription' && (!wanted || wanted.has(m.provider+'/'+m.id)) && !(current && current.provider===m.provider && current.model===m.id))){
-              const trial=buildPlan({...state,bindings:{...state.bindings,[group]:{provider:m.provider,model:m.id}}},now());
-              const d=decide(trial,{...task,currentProvider:data.currentProvider,continuation:Boolean(data.continuation),contextTokens:Number(data.contextTokens)||0,repeatedTools:Number(data.repeatedTools)||0,availableProviders:Array.isArray(data.availableProviders)?data.availableProviders:[],availableModels:Array.isArray(data.availableModels)?data.availableModels:undefined},now());
+              const trial=buildPlan({...state,bindings:{...state.bindings,[group]:{provider:m.provider,model:m.id}}},tNow);
+              const d=decide(trial,{...task,currentProvider:data.currentProvider,continuation:Boolean(data.continuation),contextTokens:Number(data.contextTokens)||0,repeatedTools:Number(data.repeatedTools)||0,availableProviders:Array.isArray(data.availableProviders)?data.availableProviders:[],availableModels:Array.isArray(data.availableModels)?data.availableModels:undefined,activeLeasesByProvider},tNow);
               if(!['continue','switch'].includes(d.action) || d.provider!==group)continue;
-              state.bindings[group]={provider:m.provider,model:m.id};
-              recordLesson(state,{kind:'model-fallback',taskId:id,provider:group,model:m.id,from:current?.model||null},now());
-              event('auto-fix',`${group}: ${current?.model||'no model'} has no allowance; switched to ${m.id} and continued.`);
+              if(url.pathname==='/api/preflight'){
+                state.bindings[group]={provider:m.provider,model:m.id};
+                recordLesson(state,{kind:'model-fallback',taskId:id,provider:group,model:m.id,from:current?.model||null},tNow);
+                event('auto-fix',`${group}: ${current?.model||'no model'} has no allowance; switched to ${m.id} and continued.`);
+              }
               decision={...d,action:task.provider && task.provider!==group?'switch':d.action,autoFixed:'model-fallback',autoFixNote:`${current?.model||group} is out of allowance. Guard switched this task to ${m.id} on ${group}.`};
               break outer;
             }
           }
         }
+        // Role & separate AGY quota routing (when autopilot is enabled or an explicit role is requested).
+        // Preserves prompt cache on mid-turn tool continuations unless switching providers.
+        const explicitRole=typeof data.role==='string'&&data.role.length<=24?data.role:(plan.policy.defaultRole!=='auto'?plan.policy.defaultRole:undefined);
+        if(['continue','switch'].includes(decision.action) && decision.provider!=='api' && !data.preferredModel && (plan.policy.autopilot || explicitRole)){
+          const roleInfo=classifyTaskRole({explicitRole,continuation:Boolean(data.continuation),requests:task.requests||0,workProfile:plan.policy.workProfile});
+          const provRow=plan.providers.find(p=>p.provider===decision.provider);
+          const minRem=(provRow?.windows||[]).filter(w=>w.applies).reduce((m,w)=>Math.min(m,w.remainingPercent),100);
+          const uState=minRem<20?'hot':minRem>=50?'surplus':'on-pace';
+          let agyScope=null;
+          if(decision.provider==='agy'){
+            const allAgyWins=(state.observations||[]).filter(o=>o.provider==='agy');
+            const gemLatest=allAgyWins.filter(o=>(o.modelFamily||'').startsWith('gemini')||o.windowId.startsWith('gemini')).pop();
+            const cgLatest=allAgyWins.filter(o=>o.modelFamily==='claude-gpt'||o.windowId.startsWith('claude-gpt')).pop();
+            const gemRem=gemLatest?100-gemLatest.usedPercent:-1;
+            const cgRem=cgLatest?100-cgLatest.usedPercent:-1;
+            if(cgRem>=25 && cgRem>gemRem+15)agyScope='claude-gpt';
+            else if(gemRem>0)agyScope='gemini';
+          }
+          if(!stayPut){
+            const picked=pickDiscoveredModelForRole([...models.values()],decision.provider,roleInfo.role,{
+              utilizationState:uState,agyScope,availableModels:data.availableModels,routePenalties:routePenalties(state,roleInfo.role,tNow),
+            });
+            if(picked){
+              decision={...decision,binding:{provider:picked.provider,model:picked.model},role:roleInfo.role,recommendedThinkingLevel:recommendedEffortForRole(roleInfo.role,uState,plan.policy.workProfile)};
+            }else{
+              decision={...decision,role:roleInfo.role,recommendedThinkingLevel:recommendedEffortForRole(roleInfo.role,uState,plan.policy.workProfile)};
+            }
+          }else{
+            decision={...decision,role:task.role||roleInfo.role,recommendedThinkingLevel:recommendedEffortForRole(task.role||roleInfo.role,uState,plan.policy.workProfile)};
+          }
+        }
         // Auto-fix: a work budget is a pacing device, not a quota. When it trips, renew it, say so, learn from it, and continue.
-        if(decision.action==='pause' && SOFT.includes(decision.code) && plan.policy.autoFix){
+        if(decision.action==='pause' && SOFT.includes(decision.code) && plan.policy.autoFix && url.pathname==='/api/preflight'){
           const b=state.bindings?.[task.provider];
-          recordLesson(state,{kind:'pause',code:decision.code,taskId:id,provider:task.provider||null,model:b?.model||null,providerId:b?.provider||null,requests:task.requests||0,autoFixed:true},now());
-          recordLesson(state,{kind:'renew',taskId:id,provider:task.provider||null,requests:task.requests||0,auto:true},now());
-          task.requests=0;task.totalTokens=0;task.autoRepairs=0;task.startedAt=new Date(now()).toISOString();
+          recordLesson(state,{kind:'pause',code:decision.code,taskId:id,provider:task.provider||null,model:b?.model||null,providerId:b?.provider||null,requests:task.requests||0,autoFixed:true},tNow);
+          recordLesson(state,{kind:'renew',taskId:id,provider:task.provider||null,requests:task.requests||0,auto:true},tNow);
+          task.requests=0;task.totalTokens=0;task.autoRepairs=0;task.startedAt=new Date(tNow).toISOString();
           event('auto-fix',`${decision.code} reached on task ${id.slice(0,8)}; budget renewed automatically and work continued.`);
           study();
           decision={...judge(),autoFixed:decision.code,autoFixNote:`Guard renewed the ${decision.code.replace('-budget','')} budget for this task and kept going.`};
         }
         if(['continue','switch'].includes(decision.action) && decision.provider==='api'){
-          const budget=checkApiBudget(state,leases,id,models.get(decision.binding.provider+':'+decision.binding.model),plan.policy,now());
+          const budget=checkApiBudget(state,leases,id,models.get(decision.binding.provider+':'+decision.binding.model),plan.policy,tNow);
           decision={...decision,...budget};
         }
         if(url.pathname==='/api/readiness') {
-          if(['continue','switch'].includes(decision.action) && [...leases.values()].filter(l=>l.expiresAt>now()).length>=plan.policy.maxConcurrentRequests) return reply(res,200,{action:'pause',code:'concurrency',policy:plan.policy});
+          if(['continue','switch'].includes(decision.action) && [...leases.values()].filter(l=>l.expiresAt>tNow).length>=plan.policy.maxConcurrentRequests) return reply(res,200,{action:'pause',code:'concurrency',policy:plan.policy});
           return reply(res,200,{...decision,policy:plan.policy});
         }
         if(['continue','switch'].includes(decision.action)) {
           // Expired leases still reserve dollars until reported; a crashed client cannot erase spend.
-          if([...leases.values()].filter(l=>l.expiresAt>now()).length>=plan.policy.maxConcurrentRequests){
+          if([...leases.values()].filter(l=>l.expiresAt>tNow).length>=plan.policy.maxConcurrentRequests){
             const open=windowsView().active;
             if(plan.policy.autoFix && open>plan.policy.maxConcurrentRequests && plan.policy.maxConcurrentRequests<8){
               const slots=Math.min(8,open);state.policy=cleanPolicy({...state.policy,maxConcurrentRequests:slots});
               event('auto-fix',`${open} windows open; concurrency raised to ${slots} so none of them waits.`);save();
             } else return reply(res,200,{action:'pause',code:'concurrency',reason:'Other guarded requests are using the configured slots. Resume when a slot is free.',policy:plan.policy});
           }
-          const lease=randomUUID();leases.set(lease,{taskId:id,expiresAt:now()+LEASE_MS,billing:decision.provider==='api'?'api':'subscription',reserveUsd:decision.reserveUsd || 0,day:new Date(now()).toISOString().slice(0,10),
+          const lease=randomUUID();leases.set(lease,{taskId:id,provider:decision.provider,role:decision.role||null,expiresAt:tNow+LEASE_MS,billing:decision.provider==='api'?'api':'subscription',reserveUsd:decision.reserveUsd || 0,day:new Date(tNow).toISOString().slice(0,10),
             model:models.get(decision.binding.provider+':'+decision.binding.model),phase:data.phase==='compact'?'compact':task.nextPhase||'work',
             trimIds:data.phase==='compact'?[]:(state.impact?.rows||[]).filter(r=>r.taskId===id&&r.kind==='tool-trim'&&!r.replayed&&!r.discarded).map(r=>r.id)});
           delete task.nextPhase;
-          if(decision.action==='switch')recordImpact(state,{id:randomUUID(),taskId:id,kind:'switch'},now());
-          task.startedAt ||= new Date(now()).toISOString();task.contextTokens=Number(data.contextTokens)||0;task.thinkingLevel=plan.policy.maxThinkingLevel;
-          task.requests++;task.status='running';task.provider=decision.provider;decision.leaseId=lease;
-          state.harnesses ||= {};state.harnesses.pi={lastSeenAt:new Date(now()).toISOString()};
-        } else {task.status=decision.action;event(decision.action,`${decision.code}: ${decision.reason}`);if(decision.action==='pause')recordImpact(state,{id:randomUUID(),taskId:id,kind:'budget-pause'},now());
-          const b=state.bindings?.[task.provider];recordLesson(state,{kind:decision.action,code:decision.code,taskId:id,provider:task.provider||null,model:b?.model||null,providerId:b?.provider||null,contextTokens:task.contextTokens||0,requests:task.requests||0},now());}
-        task.updatedAt=new Date(now()).toISOString();state.tasks[id]=task;save();
+          if(decision.action==='switch')recordImpact(state,{id:randomUUID(),taskId:id,kind:'switch'},tNow);
+          task.startedAt ||= new Date(tNow).toISOString();task.contextTokens=Number(data.contextTokens)||0;task.thinkingLevel=decision.recommendedThinkingLevel||plan.policy.maxThinkingLevel;
+          task.requests++;task.status='running';task.provider=decision.provider;task.role=decision.role||task.role||null;decision.leaseId=lease;
+          state.harnesses ||= {};state.harnesses.pi={lastSeenAt:new Date(tNow).toISOString()};
+        } else {task.status=decision.action;event(decision.action,`${decision.code}: ${decision.reason}`);if(decision.action==='pause')recordImpact(state,{id:randomUUID(),taskId:id,kind:'budget-pause'},tNow);
+          const b=state.bindings?.[task.provider];recordLesson(state,{kind:decision.action,code:decision.code,taskId:id,provider:task.provider||null,model:b?.model||null,providerId:b?.provider||null,role:task.role||null,contextTokens:task.contextTokens||0,requests:task.requests||0},tNow);}
+        task.updatedAt=new Date(tNow).toISOString();state.tasks[id]=task;save();
         return reply(res,200,{...decision,policy:plan.policy});
       } else if(url.pathname==='/api/complete') {
         const id=safeTaskId(data.taskId), lease=leases.get(data.leaseId), task=state.tasks[id];
         if(!lease || lease.taskId!==id || !task) throw new Error('Unknown or completed request');
         const tokens=Number(data.totalTokens), removed=Number(data.removedChars || 0);
         if(!Number.isFinite(tokens) || tokens<0 || tokens>100000000 || !Number.isFinite(removed) || removed<0) throw new Error('Invalid usage');
-        recordLesson(state,{kind:'complete',taskId:id,provider:task.provider||null,model:lease.model?.id||state.bindings?.[task.provider]?.model||null,tokens,failed:Boolean(data.failed)},now());
+        recordLesson(state,{kind:'complete',taskId:id,provider:task.provider||null,model:lease.model?.id||state.bindings?.[task.provider]?.model||null,role:lease.role||task.role||null,tokens,failed:Boolean(data.failed)},now());
         const reported=typeof data.costEstimateUsd==='number' && Number.isFinite(data.costEstimateUsd) && data.costEstimateUsd>=0 && data.costEstimateUsd<100000;
         const usd=reported?data.costEstimateUsd:(lease.reserveUsd||0);
         state.costLedger ||= [];state.costLedger.push({taskId:id,billing:lease.billing || 'subscription',day:lease.day || new Date(now()).toISOString().slice(0,10),usd,unknown:!reported,phase:lease.phase||'work',at:new Date(now()).toISOString()});
@@ -447,6 +528,12 @@ function createGuardServer(options={}) {
           recordLesson(state,{kind:data.code==='loop-block'?'loop-block':'pause',code:data.code,taskId:id,provider:task?.provider||null,model:b?.model||null,providerId:b?.provider||null},now());study();save();
         } else throw Error('Unknown learning action');
         return reply(res,200,learningView(state,now()));
+      } else if(url.pathname==='/api/shutdown') {
+        if(options.demo) return reply(res,403,{error:'Demo controller cannot be shut down remotely'});
+        save();
+        reply(res,200,{ok:true,shuttingDown:true});
+        setImmediate(()=>server.close(()=>{if(options.exitOnShutdown)process.exit(0);}));
+        return;
       } else if(url.pathname==='/api/simulate') {
         const hours=Number(data.hours || 0);
         if(!Number.isFinite(hours) || hours<0 || hours>336) throw new Error('Invalid simulation time');
@@ -459,7 +546,7 @@ function createGuardServer(options={}) {
   let insightWorker,insightTimer;
   if(!options.demo && options.sync!==false && options.insights!==false){
     insightWorker=new Worker(path.join(__dirname,'usage-insights.js'),{workerData:{usageInsights:true}});
-    insightWorker.on('message',data=>{if(data.insights){state.insights=data.insights;adapt();save();}});
+    insightWorker.on('message',data=>{if(data.waste)state.waste=data.waste;if(data.insights){state.insights=data.insights;adapt();save();}});
     insightWorker.on('error',()=>{event('analysis','Local usage analysis unavailable.');});
     insightWorker.postMessage('refresh');insightTimer=setInterval(()=>insightWorker.postMessage('refresh'),5*60000);insightTimer.unref();
   }
@@ -475,7 +562,17 @@ if(require.main===module) {
   const args=process.argv.slice(2), flag=name=>args.includes(name), value=(name,fallback)=>args.includes(name)?args[args.indexOf(name)+1]:fallback;
   const demo=flag('--demo'), port=Number(value('--port',demo?'9022':'9021'));
   const stateDir=value('--state-dir',process.env.AI_SPEND_GUARD_DIR || path.join(os.homedir(),'.aispend-live',demo?'guard-demo':'guard'));
-  const server=createGuardServer({stateDir,demo,sync:!flag('--no-sync')});
-  server.listen(port,'127.0.0.1',()=>console.log(`AI Spend Guard${demo?' DEMO':''}: http://127.0.0.1:${port}`));
+  const pidFile=path.join(stateDir,'server.pid');
+  const clearPid=()=>{try{if(fs.existsSync(pidFile) && fs.readFileSync(pidFile,'utf8').trim()===String(process.pid))fs.unlinkSync(pidFile);}catch{}};
+  const server=createGuardServer({stateDir,demo,sync:!flag('--no-sync'),exitOnShutdown:true});
+  server.on('close',clearPid);
+  process.on('exit',clearPid);
+  server.listen(port,'127.0.0.1',()=>{
+    try{fs.mkdirSync(stateDir,{recursive:true});fs.writeFileSync(pidFile,String(process.pid)+'\n','utf8');}catch{}
+    if(!demo && !process.env.AI_SPEND_GUARD_DIR){
+      try{const metaDir=path.join(os.homedir(),'.aispend-live');fs.mkdirSync(metaDir,{recursive:true});fs.writeFileSync(path.join(metaDir,'repo-root.txt'),path.resolve(__dirname,'..')+'\n','utf8');}catch{}
+    }
+    console.log(`AI Spend Guard${demo?' DEMO':''}: http://127.0.0.1:${port}`);
+  });
 }
 module.exports={createGuardServer,scanCodexLimits,codexObservations,demoState,demoModels,readCustomProvidersFile,writeCustomProvidersFile};

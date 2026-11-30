@@ -1,11 +1,24 @@
 {
   "name": "aispend-pi-guard",
-  "version": "0.3.3",
+  "version": "0.8.0",
   "private": true,
   "type": "module",
+  "description": "Self-starting multi-subscription Autopilot, role router, and token-waste guard for Pi.",
+  "keywords": [
+    "pi-package",
+    "ai-spend",
+    "autopilot",
+    "claude",
+    "codex",
+    "antigravity"
+  ],
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*"
+  },
   "pi": {
     "extensions": [
       "./index.ts"
-    ]
+    ],
+    "changelogPath": "../../CHANGELOG.md"
   }
 }

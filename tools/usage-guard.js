@@ -28,6 +28,10 @@ const DEFAULT_POLICY = Object.freeze({
   routingRules: [],
   autoFix: true,
   fallbackModels: true,
+  autopilot: false,
+  workProfile: 'balanced',
+  defaultRole: 'auto',
+  nativeCoaching: true,
   contextAdvisoryProviders: ['antigravity', 'antigravity-acp'],
 });
 const PROVIDERS = ['claude', 'codex', 'agy', 'api'];
@@ -139,6 +143,10 @@ function cleanPolicy(input = {}) {
   }
   if(input.fallbackModels!==undefined){if(typeof input.fallbackModels!=='boolean')throw Error('fallbackModels must be true or false');result.fallbackModels=input.fallbackModels;}
   if(input.autoFix!==undefined){if(typeof input.autoFix!=='boolean')throw Error('autoFix must be true or false');result.autoFix=input.autoFix;}
+  if(input.autopilot!==undefined){if(typeof input.autopilot!=='boolean')throw Error('autopilot must be true or false');result.autopilot=input.autopilot;}
+  if(input.nativeCoaching!==undefined){if(typeof input.nativeCoaching!=='boolean')throw Error('nativeCoaching must be true or false');result.nativeCoaching=input.nativeCoaching;}
+  if(input.workProfile!==undefined){if(!['balanced','fast','swarm','teamwork','goal'].includes(input.workProfile))throw Error('Invalid workProfile: choose balanced, fast, swarm, teamwork, or goal');result.workProfile=input.workProfile;}
+  if(input.defaultRole!==undefined){if(!['auto','orchestrator','implementor','verifier','grunt'].includes(input.defaultRole))throw Error('Invalid defaultRole: choose auto, orchestrator, implementor, verifier, or grunt');result.defaultRole=input.defaultRole;}
   if(input.allowApiSpend!==undefined){if(typeof input.allowApiSpend!=='boolean')throw Error('allowApiSpend must be true or false');result.allowApiSpend=input.allowApiSpend;}
   if(input.autoTune!==undefined){if(typeof input.autoTune!=='boolean')throw Error('autoTune must be true or false');result.autoTune=input.autoTune;}
   if(input.autoRecover!==undefined){if(typeof input.autoRecover!=='boolean')throw Error('autoRecover must be true or false');result.autoRecover=input.autoRecover;}
@@ -246,14 +254,72 @@ function resetCreditPlan(state, provider, windows, policy, now) {
     note:'Redeem in the provider. Guard reads the resulting allowance; it never redeems a credit or assumes 100% from an inventory change.'};
 }
 
-function effectivePolicy(configured, pressure) {
+function providerUrgency(provider, reservePercent = 10, activeLeases = 0) {
+  if (!provider || provider.provider === 'api') return -100;
+  const rows = (provider.windows || []).filter((w) => w.applies);
+  if (!rows.length) return -10;
+  const bottleneck = [...rows].sort((a, b) => a.remainingPercent - b.remainingPercent)[0];
+  if (!bottleneck || ['stale', 'verify-reset', 'depleted'].includes(bottleneck.status)) return -50;
+  const usable = Math.max(0, bottleneck.remainingPercent - reservePercent);
+  if (usable <= 0) return 0.01;
+  const hrs = Number.isFinite(bottleneck.hoursLeft) && bottleneck.hoursLeft > 0 ? Math.max(2, bottleneck.hoursLeft) : 168;
+  const expiryBoost = hrs <= 24 && usable >= 25 ? 2.2 : hrs <= 48 && usable >= 40 ? 1.4 : 1.0;
+  const spreadDivisor = Math.max(1, 1 + Math.max(0, activeLeases) * 0.85);
+  return (usable / hrs) * expiryBoost / spreadDivisor;
+}
+
+function effectivePolicy(configured, pressure, topProvider = null) {
   const policy={...configured};
+  const topWin = (topProvider?.windows || []).filter((w) => w.applies).sort((a, b) => a.remainingPercent - b.remainingPercent)[0] || null;
+  const sessionWin = (topProvider?.windows || []).find((w) => w.applies && w.windowMinutes < 1440) || null;
+  const burstTight = Boolean(sessionWin && sessionWin.remainingPercent < 25);
+  const surplus = Boolean(topWin && !pressure && !burstTight && (topWin.remainingPercent >= 50 || (topWin.remainingPercent >= 30 && topWin.hoursLeft <= 48)));
+  const hot = Boolean(pressure || burstTight || (topWin && topWin.remainingPercent < 20));
+
   if(policy.usageMode==='preserve'){
     policy.maxContextTokens=Math.min(policy.maxContextTokens,60000);
     policy.maxOutputTokens=Math.min(policy.maxOutputTokens,2048);
     policy.maxToolOutputChars=Math.min(policy.maxToolOutputChars,8000);
     if(['medium','high','xhigh'].includes(policy.maxThinkingLevel))policy.maxThinkingLevel='low';
-  }else if(policy.usageMode==='continuous' && pressure){
+    return policy;
+  }
+
+  if (policy.workProfile === 'fast') {
+    policy.maxContextTokens = Math.min(policy.maxContextTokens, 80000);
+    policy.maxSubagentCalls = 0;
+    if (['high', 'xhigh'].includes(policy.maxThinkingLevel)) policy.maxThinkingLevel = 'medium';
+  } else if (policy.workProfile === 'swarm') {
+    if (!hot) {
+      policy.maxConcurrentRequests = Math.max(policy.maxConcurrentRequests, surplus ? 4 : 2);
+      policy.maxSubagentCalls = Math.max(policy.maxSubagentCalls, surplus ? 4 : 2);
+    } else {
+      policy.maxConcurrentRequests = 1;
+      policy.maxSubagentCalls = 0;
+    }
+  } else if (policy.workProfile === 'teamwork') {
+    if (!hot) {
+      policy.maxConcurrentRequests = Math.max(policy.maxConcurrentRequests, 3);
+      policy.maxSubagentCalls = Math.max(policy.maxSubagentCalls, 2);
+    }
+  } else if (policy.workProfile === 'goal') {
+    policy.maxTaskMinutes = Math.max(policy.maxTaskMinutes, 240);
+    policy.maxRequestsPerTask = Math.max(policy.maxRequestsPerTask, 120);
+    if (burstTight) {
+      policy.maxConcurrentRequests = 1;
+      policy.maxSubagentCalls = 0;
+    }
+  }
+
+  if (policy.autopilot) {
+    if (surplus && policy.workProfile !== 'fast' && policy.maxThinkingLevel === 'medium') {
+      policy.maxThinkingLevel = topWin.hoursLeft <= 24 && topWin.remainingPercent >= 40 ? 'xhigh' : 'high';
+    } else if (hot) {
+      if (['high', 'xhigh'].includes(policy.maxThinkingLevel)) policy.maxThinkingLevel = 'medium';
+      policy.maxSubagentCalls = 0;
+    }
+  }
+
+  if(policy.usageMode==='continuous' && pressure){
     policy.maxContextTokens=Math.min(policy.maxContextTokens,80000);
     policy.maxOutputTokens=Math.min(policy.maxOutputTokens,3072);
   }
@@ -300,7 +366,7 @@ function buildPlan(state, now = Date.now()) {
     p.allowanceEligible=p.status==='ready' || (policy.usageMode!=='strict' && ['pace','reserve'].includes(p.status));
     p.routable=p.allowanceEligible&&p.configured;
   }
-  const ready = providers.filter(p=>p.routable).sort((a,b)=>routeRank(a,policy)-routeRank(b,policy));
+  const ready = providers.filter(p=>p.routable).sort((a,b)=>compareRoutes(a,b,policy));
   const pressure=ready.length>0 && ready[0].provider!=='api' && ready[0].status!=='ready';
   // A provider is available only after ALL its constrained windows can reset.
   const resetCandidates = providers.map(p=>({provider:p.provider, resetAt:p.windows.some(w=>w.applies) ? new Date(Math.max(...p.windows.filter(w=>w.applies).map(w=>Date.parse(w.resetAt)))).toISOString() : null}));
@@ -315,7 +381,7 @@ function buildPlan(state, now = Date.now()) {
       } catch {}
     }
   }
-  return {generatedAt:new Date(now).toISOString(), configuredPolicy:policy,policy:effectivePolicy(policy,pressure), providers, customProviders, bridge,
+  return {generatedAt:new Date(now).toISOString(), configuredPolicy:policy,policy:effectivePolicy(policy,pressure,ready[0]||null), providers, customProviders, bridge,
     resetCredits:providers.filter(p=>p.provider!=='api').map(p=>resetCreditPlan(state,p.provider,p.windows,policy,now)),
     recommendedProvider:ready[0]?.provider || null,
     resetTimeline:plans.map(w=>({provider:w.provider, windowId:w.windowId, resetAt:w.resetAt, status:w.status, hoursLeft:w.hoursLeft})).sort((a,b)=>Date.parse(a.resetAt)-Date.parse(b.resetAt)),
@@ -326,6 +392,19 @@ function buildPlan(state, now = Date.now()) {
 function routeRank(provider,policy){
   if(provider.provider==='api')return 100;
   return policy.usageMode==='max'?0:['ready','pace','reserve'].indexOf(provider.status);
+}
+
+function compareRoutes(a, b, policy, activeLeasesByProvider = null) {
+  const rankDiff = routeRank(a, policy) - routeRank(b, policy);
+  if (rankDiff !== 0) return rankDiff;
+  const spreadActive = Boolean(activeLeasesByProvider) && (policy.autopilot || ['swarm', 'teamwork'].includes(policy.workProfile));
+  if ((policy.autopilot && policy.usageMode !== 'max') || spreadActive) {
+    const leasesA = activeLeasesByProvider?.[a.provider] || 0;
+    const leasesB = activeLeasesByProvider?.[b.provider] || 0;
+    const urgDiff = providerUrgency(b, policy.reservePercent, leasesB) - providerUrgency(a, policy.reservePercent, leasesA);
+    if (Math.abs(urgDiff) > 0.0001) return urgDiff;
+  }
+  return (policy.providerOrder || []).indexOf(a.provider) - (policy.providerOrder || []).indexOf(b.provider);
 }
 
 function decide(plan, task = {}, now = Date.now()) {
@@ -339,7 +418,7 @@ function decide(plan, task = {}, now = Date.now()) {
   const available = new Set(task.availableProviders || []);
   const eligible = plan.providers.filter(p=>p.allowanceEligible && p.configured && available.has(p.provider) &&
     (!Array.isArray(task.availableModels) || task.availableModels.includes(p.binding.provider+'/'+p.binding.model)))
-    .sort((a,b)=>routeRank(a,policy)-routeRank(b,policy));
+    .sort((a,b)=>compareRoutes(a,b,policy,task.activeLeasesByProvider||null));
   // A task rule names the provider (and optionally a model) for this task. It wins when that
   // provider is eligible; tool continuations still stay on the current provider to keep its cache.
   const preferred = task.preferredProvider ? eligible.find(p=>p.provider===task.preferredProvider) : null;

@@ -3,6 +3,22 @@
 Dates below identify releases, not reconstructed commit dates. Existing Git
 history is preserved. Annotated tags explain the older 0.4 and 0.5 changes.
 
+## 0.8.0 — 2026-11-30
+
+- **Zero-Command Autopilot & Self-Starting Native Pi Package (`npm run go`, `npm run go:native`, `aispend-pi-guard@0.8.0`)**:
+  - Upgraded `integrations/pi` into a standard, self-bootstrapping **Pi package** (`"keywords": ["pi-package"]`, `peerDependencies` for `@earendil-works/pi-coding-agent`, `pi.extensions`, `pi.changelogPath`). Opening `pi` or `pi-guard` in any folder automatically starts the local controller on `127.0.0.1:9021` in ~200ms and enables **Turn-1 Autopilot** (`autopilot: true`, `autoTune: true`, `autoRecover: true`) with zero `/guard` commands required.
+  - Added `tools/guard-go.js` (`npm run go`, `npm run go:native`, and `npm run pi:install [-- --apply]`) plus `tools/guard-launch.js` (`npm run launch`).
+- **Automatic Orchestrator / Implementor / Verifier Role Router & Native-vs-Pi Surface Verdict (`tools/guard-roles.js`)**:
+  - Classifies each task/turn locally (`<1ms`, zero model calls) and pairs roles across open quotas (`Claude`, `Codex`, `AGY Gemini`, and `AGY Claude/GPT`): Frontier models (`Carbon`, `Opus`, `Fable`, `Sol`) for planning, balanced fast workhorses (`gemini-4-neon-medium`, `gpt-6.1-terra`, `sonnet`) at medium effort to build fast and sip tokens while burning urgent surplus, and fast tiers (`Flash`, `Luna`, `Haiku`) on a secondary open quota for verification.
+  - Added **Cross-Window Load Spreader** in `usage-guard-server.js` (spreading concurrent Pi windows across open subscriptions via active-lease weighting), **7-Day Reset Burn-Down Schedule**, and **Native CLI vs. Pi Guard Surface Verdict**.
+  - Added rate-limited, fail-open **1-line surplus coaching** in `tools/guard-native.js` & `tools/guard-hooks.js` when an active native CLI runs hot while another subscription has surplus.
+- **Empirical 24h vs. 7-Day Token Efficiency Scorecard & 7-Detector Waste Audit (`tools/guard-waste.js`, `npm run waste`)**:
+  - Benchmarks recent 24h turn logs against your prior 7-day baseline (`tokensPerTurn`, `preventableWastePct`, `workhorseSharePct` vs `frontierSharePct`, and `subscriptionCapturePct`) and ranks **7 preventable token leaks** (context gravity `>150k` streaks, Codex `272k` 2x cliff crossings, `/fast` & `xhigh` on `<400`-output turns, `>180k` subagent fork cache writes, zero-output retry churn, `<50%` cold cache reuse, and expiring paid surplus).
+- **Antigravity Untouched 100%-Quota Collector Fix (`tools/usage-collectors.js`)**:
+  - Fixed `agyUsage()` where untouched `100%`-remaining rolling quotas (`Claude and GPT models` at `100%`) reported Unix epoch `0` (`1970-01-01T00:00:00Z`) in `agy --print /usage`, previously throwing `Invalid reset or observation time` and hiding active AGY quotas.
+- **Interactive CLI Explorer on `www.aispend.live` (`public/index.html`)**:
+  - Added the **Interactive CLI Explorer** (`npm run go` with clickable live prompts, `npm run check`, `npm run waste`, `npm run go:native`, `pi install ./integrations/pi`), live Role Matrix & Efficiency Scorecard panels, dynamic Role/Surface updates in the Check-In Simulator, and refreshed sanitized `v0.8.0` exports & source archives.
+
 ## 0.7.2 — 2026-11-23
 
 - **Load-Balancing Positioning & Plain-English Copy Scrub**:

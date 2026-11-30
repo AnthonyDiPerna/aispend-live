@@ -10,6 +10,7 @@ const path=require('node:path');
 const os=require('node:os');
 const {spawn,execFile}=require('node:child_process');
 const {parseProviderRejection}=require('./guard-rejection');
+const {resolveCliCommand}=require('./usage-collectors');
 
 const MINUTE=60000;
 const DEFAULTS={
@@ -117,32 +118,53 @@ function run(cmd,args,{timeoutMs=120000,input}={}){
 function defaultActions(options){
   const repo=options.repo;
   const ps=['-NoProfile','-ExecutionPolicy','Bypass'];
+  const goScript=path.join(repo,'tools','guard-go.js');
   return {
     observe:obs=>fetchJson(options.url+'/api/observations',{observations:[obs]}),
     sync:()=>fetchJson(options.url+'/api/sync',{}),
-    restart:()=>run('powershell.exe',[...ps,'-File',path.join(repo,'integrations','pi','Restart-Controller.ps1')]),
+    restart:()=>run(process.execPath,[goScript,'--restart']),
     reorder:order=>fetchJson(options.url+'/api/policy',{providerOrder:order}),
     piRunning:async()=>{
-      if(process.platform!=='win32')return null;
-      const r=await run('powershell.exe',[...ps,'-Command',"Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Where-Object { $_.CommandLine -match 'pi-coding-agent' -and $_.CommandLine -match 'cli' } | Measure-Object | Select-Object -ExpandProperty Count"],{timeoutMs:20000});
-      if(r.error)return null;const n=parseInt(r.stdout.trim(),10);return Number.isFinite(n)?n>0:null;
+      if(process.platform==='win32'){
+        const r=await run('powershell.exe',[...ps,'-Command',"Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Where-Object { $_.CommandLine -match 'pi-coding-agent' -and $_.CommandLine -match 'cli' } | Measure-Object | Select-Object -ExpandProperty Count"],{timeoutMs:20000});
+        if(r.error)return null;const n=parseInt(r.stdout.trim(),10);return Number.isFinite(n)?n>0:null;
+      }
+      const r=await run('ps',['-ax','-o','command='],{timeoutMs:10000});
+      if(r.error)return null;
+      return r.stdout.split(/\r?\n/).some(line=>line.includes('pi-coding-agent') && line.includes('cli'));
     },
     relaunch:(project,prompt)=>{
-      // A new console window running the launcher, resumed and unattended, with the continuation prompt.
-      const launcher=path.join(repo,'integrations','pi','Start-Guard.ps1');
-      const child=spawn('cmd.exe',['/c','start','AI Spend Guard (relaunched by watchdog)','powershell.exe',...ps,'-File',launcher,'-ProjectPath',project,'-Resume','-Unattended','-Prompt',prompt],{detached:true,stdio:'ignore',windowsHide:false});
-      child.unref();return Promise.resolve({started:true});
+      const goArgs=[goScript,'--project',project,'--resume','--unattended','--prompt',prompt];
+      if(process.platform==='win32'){
+        const child=spawn('cmd.exe',['/c','start','AI Spend Guard (relaunched by watchdog)',process.execPath,...goArgs],{detached:true,stdio:'ignore',windowsHide:false});
+        child.unref();return Promise.resolve({started:true});
+      }
+      const logDir=path.join(repo,'.guard-data','controller');
+      fs.mkdirSync(logDir,{recursive:true});
+      const outFd=fs.openSync(path.join(logDir,'relaunch.log'),'a');
+      const child=spawn(process.execPath,goArgs,{detached:true,stdio:['ignore',outFd,outFd]});
+      child.unref();fs.closeSync(outFd);
+      return Promise.resolve({started:true});
     },
     // Cheap triage: structured facts only. The verdict is one word so a wrong answer cannot do much.
     triage:async facts=>{
       if(!options.triage || options.triage==='off')return {verdict:'needs-human',why:'triage off'};
       const prompt=`You are the triage step of a local AI usage guard. A coding-agent session appears stuck. Facts (JSON, no message text):\n${JSON.stringify(facts)}\n\nReply with exactly one word from: reroute (move the current provider to the end of the priority order), restart (restart the local controller), relaunch (start the agent again and tell it to continue), needs-human. Then one short sentence why.`;
-      const r=await run('claude',['-p','--model',options.triage,'--output-format','text','--max-turns','1','--',prompt],{timeoutMs:90000});
+      const claudeSpec=resolveCliCommand('claude',{baseArgs:['-p','--model',options.triage,'--output-format','text','--max-turns','1','--',prompt]});
+      const r=await run(claudeSpec.command,claudeSpec.args,{timeoutMs:90000});
       const text=(r.stdout||'').trim();
       const verdict=(/\b(reroute|restart|relaunch|needs-human)\b/i.exec(text)||[,'needs-human'])[1].toLowerCase();
       return {verdict,why:text.slice(0,200)||r.error?.message||''};
     },
-    toast:(title,text)=>run('powershell.exe',[...ps,'-Command',`[void][reflection.assembly]::LoadWithPartialName('System.Windows.Forms');$n=New-Object System.Windows.Forms.NotifyIcon;$n.Icon=[System.Drawing.SystemIcons]::Warning;$n.Visible=$true;$n.ShowBalloonTip(15000,'${title.replace(/'/g,"''")}','${text.replace(/'/g,"''").slice(0,250)}','Warning');Start-Sleep -Seconds 16;$n.Dispose()`],{timeoutMs:30000}),
+    toast:(title,text)=>{
+      if(process.platform==='win32'){
+        return run('powershell.exe',[...ps,'-Command',`[void][reflection.assembly]::LoadWithPartialName('System.Windows.Forms');$n=New-Object System.Windows.Forms.NotifyIcon;$n.Icon=[System.Drawing.SystemIcons]::Warning;$n.Visible=$true;$n.ShowBalloonTip(15000,'${title.replace(/'/g,"''")}','${text.replace(/'/g,"''").slice(0,250)}','Warning');Start-Sleep -Seconds 16;$n.Dispose()`],{timeoutMs:30000});
+      }
+      if(process.platform==='darwin'){
+        return run('osascript',['-e','on run argv\ndisplay notification (item 2 of argv) with title (item 1 of argv)\nend run',title,text.slice(0,250)],{timeoutMs:10000});
+      }
+      return run('notify-send',[title,text.slice(0,250)],{timeoutMs:10000});
+    },
   };
 }
 

@@ -2020,7 +2020,49 @@
       }).join("");
 
       const quickCmds = Array.isArray(opt.quickCommands) ? opt.quickCommands : [];
-      el("optimizerCommands").innerHTML = quickCmds.length
+      const rp = opt.rolePlan && opt.rolePlan.implementor && opt.rolePlan.implementor.model ? opt.rolePlan : null;
+      const roleDockHtml = rp
+        ? `<div class="quick-dock-label" style="margin-top:8px">Auto-Role Split (Plan Frontier · Build Fast · Cross-Verify) & Surface Verdict</div>
+           <div class="quick-grid">
+             ${["orchestrator", "implementor", "verifier"].map((roleKey) => {
+               const r = rp[roleKey];
+               if (!r) return "";
+               return `<div class="quick-item">
+                 <div class="quick-item-top">
+                   <strong>${escapeHtml(roleKey.toUpperCase())} · ${escapeHtml(r.quotaLabel || "")}</strong>
+                   <span>${escapeHtml(r.effort || "")}</span>
+                 </div>
+                 <button type="button" class="cmd-chip" data-copy="${escapeHtml(r.cliCommand || "")}" title="Click to copy CLI command">${escapeHtml(r.model || "—")} · ${escapeHtml(r.cliCommand || "")}</button>
+                 <div class="quick-why">${escapeHtml(r.why || "")}</div>
+               </div>`;
+             }).join("")}
+             ${opt.surfaceAdvice ? `<div class="quick-item">
+               <div class="quick-item-top">
+                 <strong>Surface Verdict · ${opt.surfaceAdvice.recommended === "pi" ? "Pi Guard" : "Native CLI"}</strong>
+                 <span>efficiency</span>
+               </div>
+               <button type="button" class="cmd-chip" data-copy="${escapeHtml(opt.surfaceAdvice.command || "")}" title="Click to copy">${escapeHtml(opt.surfaceAdvice.command || "npm run launch")}</button>
+               <div class="quick-why">${escapeHtml(opt.surfaceAdvice.why || "")}</div>
+             </div>` : ""}
+           </div>`
+        : "";
+      const wasteObj = guardData && guardData.waste ? guardData.waste : null;
+      const wasteDockHtml = wasteObj
+        ? `<div class="quick-dock-label" style="margin-top:8px">Token Efficiency Proof${wasteObj.efficiencyScore != null ? ` (${wasteObj.efficiencyScore}/100)` : ""} — ${escapeHtml(wasteObj.proofHeadline || "")}</div>
+           ${Array.isArray(wasteObj.leaks) && wasteObj.leaks.length
+             ? `<div class="quick-grid">${wasteObj.leaks.slice(0, 3).map((l) => `
+               <div class="quick-item">
+                 <div class="quick-item-top">
+                   <strong>${escapeHtml(l.title || "Leak")}</strong>
+                   <span>${escapeHtml(String(l.severity || "").toUpperCase())}</span>
+                 </div>
+                 ${l.fixCommand ? `<button type="button" class="cmd-chip" data-copy="${escapeHtml(l.fixCommand)}" title="Click to copy fix">${escapeHtml(l.fixCommand)}</button>` : ""}
+                 <div class="quick-why">${escapeHtml(l.impactSummary || "")}</div>
+               </div>
+             `).join("")}</div>`
+             : ""}`
+        : "";
+      el("optimizerCommands").innerHTML = (quickCmds.length
         ? `<div class="quick-dock-label">Quick Actions — click any command to copy</div>
            <div class="quick-grid">${quickCmds.map((q) => `
              <div class="quick-item">
@@ -2032,7 +2074,7 @@
                ${q.why ? `<div class="quick-why">${escapeHtml(q.why)}</div>` : ""}
              </div>
            `).join("")}</div>`
-        : "";
+        : "") + roleDockHtml + wasteDockHtml;
 
       const apiEst = guardData && guardData.accounting ? cf.format(Number(guardData.accounting.apiEstimateUsd || 0)) : "$0.00";
       const updatedTxt = safeDate(opt.generatedAt || (guardData && guardData.generatedAt));

@@ -1,4 +1,5 @@
 const {buildPlan,decide,recoveryPlan}=require('./usage-guard');
+const {buildOptimizationPlan}=require('./subscription-optimizer');
 const {recordImpact}=require('./guard-impact');
 const {randomUUID}=require('node:crypto');
 const COVERAGE={
@@ -53,6 +54,20 @@ function nativeEvent(state,data,now=Date.now()) {
     // Codex model hooks cannot block: count attempts even if the decision says pause.
     if(data.event==='request' && (data.harness==='codex' || result.action==='continue') || data.harness==='claude' && ['prompt','batch'].includes(data.event) && result.action==='continue'){
       task.requests++;task.startedAt ||= new Date(now).toISOString();
+    }
+    // Live native coaching: rate-limited 1-line hint when this native CLI is hot while another subscription has surplus.
+    if(result.action==='continue' && policy.nativeCoaching!==false && ['prompt','request'].includes(data.event) && (!task.lastCoachedAt || now-task.lastCoachedAt>=10*60000)){
+      const opt=buildOptimizationPlan(plan,state.insights||null,now);
+      const curProv=(opt.providers||[]).find(p=>p.provider===data.harness);
+      const alt=(opt.providers||[]).find(p=>p.provider!==data.harness && !p.custom && p.utilizationState==='surplus');
+      if(curProv && curProv.utilizationState==='hot' && alt){
+        const altImpl=opt.rolePlan?.implementor;
+        result.coachingNote=`[AI Spend Guard: ${curProv.label} is tight (${Math.round(curProv.remainingPercent??0)}% left); ${alt.label} has ${Math.round(alt.remainingPercent??0)}% surplus${altImpl?.model?' — consider shifting implementation to '+altImpl.model:''}.]`;
+        task.lastCoachedAt=now;
+      } else if((task.totalTokens||0)>=1500000 && task.requests>=8){
+        result.coachingNote=`[AI Spend Guard: Session cumulative usage exceeded ${(task.totalTokens/1e6).toFixed(1)}M tokens across ${task.requests} prompts — checkpoint context (/clear, /new, or /compact) to reduce replay burn.]`;
+        task.lastCoachedAt=now;
+      }
     }
   }
   task.provider=data.harness;task.updatedAt=new Date(now).toISOString();
