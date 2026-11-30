@@ -598,12 +598,12 @@ def build_agy_swarm() -> tuple[GifTimeline, list[int]]:
     cmd = '/swarm refactor auth middleware and add tests'
 
     footer_before = [
-        Span('', MINT, icon='dot', icon_size=10), Span(' AGY Gemini 72% · Claude/GPT 97%   ', MUTED),
+        Span('', MINT, icon='dot', icon_size=10), Span(' AGY Gemini 72% · Claude/GPT 100%   ', MUTED),
         Span('', AMBER, icon='ring', icon_size=10), Span(' Codex 5% (11h)   ', MUTED),
-        Span('', CORAL, icon='cross', icon_size=10), Span(' Claude 0% (42h)', MUTED),
+        Span('', CORAL, icon='cross', icon_size=10), Span(' Claude 0% (30h)', MUTED),
     ]
     footer_after = [
-        Span('', MINT, icon='dot', icon_size=10), Span(' AGY Gemini 70% · Claude/GPT 96%   ', INK_SOFT),
+        Span('', MINT, icon='dot', icon_size=10), Span(' AGY Gemini 70% · Claude/GPT 99%   ', INK_SOFT),
         Span('', AMBER, icon='ring', icon_size=10), Span(' Codex 5%   ', MUTED),
         Span('', CORAL, icon='cross', icon_size=10), Span(' Claude 0% (untouched)', MUTED),
     ]
@@ -623,9 +623,9 @@ def build_agy_swarm() -> tuple[GifTimeline, list[int]]:
         placeholder = 'Ask Antigravity or type /swarm...' if not submitted else 'Message Antigravity...'
 
         img, draw = create_terminal_frame(
-            title='antigravity',
+            title='antigravity · v0.8',
             subtitle='/swarm · Gemini + Claude/GPT quotas',
-            right_label='~/aispend-live',
+            right_label='~/my-app',
             accent=VIOLET if not done_all else MINT,
             prompt_text=prompt_text,
             prompt_active=prompt_active,
@@ -642,17 +642,17 @@ def build_agy_swarm() -> tuple[GifTimeline, list[int]]:
             # Airy quiet landing canvas while the human types in the bottom prompt bar
             draw_spans(
                 img, draw, PAD_X, 82,
-                [Span('', VIOLET, icon='spark', icon_size=14), Span('  Antigravity CLI', INK, bold=True), Span('  ·  Gemini + Claude/GPT quotas ready', MUTED)],
+                [Span('', VIOLET, icon='spark', icon_size=14), Span('  Antigravity Autopilot', INK, bold=True), Span('  ·  Separate Gemini & Claude/GPT quotas', MUTED)],
                 size=15,
             )
             col_w = 282
             gap = 40
-            draw_mini_gauge_col(img, draw, PAD_X, 132, col_w, 'AGY Gemini', '72%', 72, MINT, 'surplus · resets 6d')
-            draw_mini_gauge_col(img, draw, PAD_X + col_w + gap, 132, col_w, 'AGY Claude/GPT', '97%', 97, VIOLET, 'surplus · resets 6d')
-            draw_mini_gauge_col(img, draw, PAD_X + (col_w + gap) * 2, 132, col_w, 'Codex · Claude', '5% · 0%', 5, AMBER, 'Codex 11h · Claude 42h', value_color=AMBER)
+            draw_mini_gauge_col(img, draw, PAD_X, 132, col_w, 'AGY Gemini', '72%', 72, MINT, 'surplus · resets 3d')
+            draw_mini_gauge_col(img, draw, PAD_X + col_w + gap, 132, col_w, 'AGY Claude/GPT', '100%', 100, VIOLET, 'untouched · resets 7d')
+            draw_mini_gauge_col(img, draw, PAD_X + (col_w + gap) * 2, 132, col_w, 'Codex · Claude', '5% · 0%', 5, AMBER, 'Codex 11h · Claude 30h', value_color=AMBER)
             draw_nudge(
                 img, draw, PAD_X, 214, MINT,
-                [Span('', MINT, icon='spark', icon_size=13), Span('  Ready to fan out on AGY without touching native Claude', MUTED)],
+                [Span('', MINT, icon='spark', icon_size=13), Span('  Role split: Neon-medium + Hydrogen build · AGY Claude/GPT verifies', MUTED)],
                 size=14,
             )
             return img
@@ -665,7 +665,7 @@ def build_agy_swarm() -> tuple[GifTimeline, list[int]]:
             col_w = 282
             gap = 40
             gem_pct = 70 if done_all else 72
-            cg_pct = 96 if done_all else 97
+            cg_pct = 99 if done_all else 100
             draw_mini_gauge_col(img, draw, PAD_X, 108, col_w, 'AGY Gemini', f'{gem_pct}%', gem_pct, MINT)
             draw_mini_gauge_col(img, draw, PAD_X + col_w + gap, 108, col_w, 'AGY Claude/GPT', f'{cg_pct}%', cg_pct, VIOLET)
             draw_mini_gauge_col(img, draw, PAD_X + (col_w + gap) * 2, 108, col_w, 'Codex · Claude', '5% · 0%', 5, AMBER, value_color=AMBER)
@@ -675,10 +675,10 @@ def build_agy_swarm() -> tuple[GifTimeline, list[int]]:
                 img, draw, PAD_X, 162, MINT,
                 [
                     Span('', MINT, icon='spark', icon_size=13),
-                    Span('  Surplus on AGY → ', INK_SOFT),
-                    Span('3 workers (Neon + Hydrogen)', MINT, bold=True),
+                    Span('  Role split → ', INK_SOFT),
+                    Span('Neon-medium + Hydrogen', MINT, bold=True),
                     Span(' + ', MUTED),
-                    Span('Claude/GPT reviewer', VIOLET, bold=True),
+                    Span('Claude/GPT verifier', VIOLET, bold=True),
                 ],
                 size=14,
             )
@@ -697,15 +697,15 @@ def build_agy_swarm() -> tuple[GifTimeline, list[int]]:
                 hdr_spans = [
                     Span('', VIOLET, icon=f'spin:{spin % 8}', icon_size=13),
                     Span('  Swarm active', INK, bold=True),
-                    Span('  ·  Gemini + Claude/GPT quotas in parallel', MUTED),
+                    Span('  ·  workhorse build + cross-pool review', MUTED),
                 ]
             draw_spans(img, draw, PAD_X + 20, 222, hdr_spans, size=13)
             draw.line((PAD_X + 20, 250, WIDTH - PAD_X - 20, 250), fill=DIVIDER, width=1)
 
             rows = [
-                ('worker-1', 'gemini-4-neon-high', 'patching auth...', 'auth middleware', SKY, w_prog[0]),
+                ('worker-1', 'gemini-4-neon-medium', 'patching auth...', 'auth middleware', SKY, w_prog[0]),
                 ('worker-2', 'gemini-4-hydrogen', 'writing tests...', '18 unit tests', SKY, w_prog[1]),
-                ('reviewer', 'claude-opus (AGY 97%)', 'reviewing diff...', '0 issues', VIOLET, w_prog[2]),
+                ('verifier', 'claude-opus (AGY 100%)', 'verifying diff...', '0 issues', VIOLET, w_prog[2]),
             ]
             for idx, (name, model, work_txt, done_txt, col, pct) in enumerate(rows):
                 ry = 268 + idx * 38
@@ -796,8 +796,8 @@ def build_codex_fast() -> tuple[GifTimeline, list[int]]:
             Span('   ·  ctx 34k / 272k', MUTED),
         ]
         img, draw = create_terminal_frame(
-            title='codex',
-            subtitle='/fast · effort · 272k cliff',
+            title='codex · v0.8',
+            subtitle='/fast · workhorse · 272k cliff',
             right_label='surplus · 1/2',
             accent=SKY,
             prompt_text=prompt_text,
@@ -889,9 +889,9 @@ def build_codex_fast() -> tuple[GifTimeline, list[int]]:
         ]
         hint = '↵ enter' if (prompt_active and prompt_text in (cmd_b1, cmd_b2)) else ''
         img, draw = create_terminal_frame(
-            title='codex',
-            subtitle='/fast · effort · 272k cliff',
-            right_label='tight · 2/2',
+            title='codex · v0.8',
+            subtitle='/fast · workhorse · 272k cliff',
+            right_label='waste guard · 2/2',
             accent=AMBER if not done_b2 else MINT,
             prompt_text=prompt_text,
             prompt_active=prompt_active,
@@ -915,24 +915,24 @@ def build_codex_fast() -> tuple[GifTimeline, list[int]]:
             ],
             size=14,
         )
-        draw_right_text(draw, WIDTH - PAD_X, 65, 'conserve window', color=AMBER, size=12)
+        draw_right_text(draw, WIDTH - PAD_X, 65, 'leak guard active', color=AMBER, size=12)
         draw_bar(img, PAD_X, 92, WIDTH - PAD_X * 2, 7, 5, AMBER)
 
         draw_nudge(
             img, draw, PAD_X, 122, AMBER,
             [
                 Span('', AMBER, icon='spark', icon_size=13),
-                Span('  Tight → ', INK_SOFT),
+                Span('  Waste caught → ', INK_SOFT),
                 Span('/fast OFF', AMBER, bold=True),
                 Span('  ·  ', MUTED),
                 Span('Terra medium', INK, bold=True),
-                Span('  ·  ctx <250k', MUTED),
+                Span('  ·  <250k cliff guard', MUTED),
             ],
             size=14,
         )
 
         if done_b1:
-            draw_committed_prompt(img, draw, PAD_X, 176, AMBER, cmd_b1, right_note='standard (1x)', right_color=MINT, right_icon='check')
+            draw_committed_prompt(img, draw, PAD_X, 176, AMBER, cmd_b1, right_note='stopped 2x burn', right_color=MINT, right_icon='check')
 
         if done_b2:
             draw_committed_prompt(img, draw, PAD_X, 222, AMBER, cmd_b2)
@@ -941,7 +941,7 @@ def build_codex_fast() -> tuple[GifTimeline, list[int]]:
                 img, draw, PAD_X + 20, 286,
                 [
                     Span('', MINT, icon='check', icon_size=14),
-                    Span('  standard speed  ·  ', INK),
+                    Span('  workhorse active  ·  ', INK),
                     Span('gpt-6.1-terra', INK, bold=True),
                     Span('  ·  medium  ·  ', MUTED),
                     Span('11h protected', MINT, bold=True),
@@ -950,7 +950,7 @@ def build_codex_fast() -> tuple[GifTimeline, list[int]]:
             )
             draw_spans(
                 img, draw, PAD_X + 20, 320,
-                [Span('272k context cliff avoided  ·  banked weekly reset stays intact', MUTED)],
+                [Span('272k 2x input cliff avoided  ·  banked weekly reset stays intact', MUTED)],
                 size=13,
             )
 
@@ -1007,16 +1007,16 @@ def build_claude_tiers() -> tuple[GifTimeline, list[int]]:
         pct = min(100.0, (ctx_k / 200.0) * 100.0)
         bar_col = MINT if ctx_k <= 30 else (AMBER if ctx_k <= 110 else CORAL)
         footer = [
-            Span('', AMBER, icon='ring', icon_size=10), Span(' Claude weekly 22% (42h)   ', MUTED),
+            Span('', AMBER, icon='ring', icon_size=10), Span(' Claude weekly 22% (30h)   ', MUTED),
             Span('', bar_col, icon='dot', icon_size=10), Span(f' ctx {ctx_k}k / 200k   ', INK_SOFT),
-            Span('', VIOLET, icon='dot', icon_size=10), Span(' AGY Claude/GPT 97%', MUTED),
+            Span('', VIOLET, icon='dot', icon_size=10), Span(' AGY Claude/GPT 100%', MUTED),
         ]
         hint = '↵ enter' if (prompt_active and prompt_text in (cmd_c1, cmd_c2)) else ''
 
         img, draw = create_terminal_frame(
-            title='claude',
-            subtitle='tiers · /compact · agy overflow',
-            right_label='context · 1/2',
+            title='claude · v0.8',
+            subtitle='context gravity · role split · overflow',
+            right_label='leak audit · 1/2',
             accent=MINT if did_sonnet else AMBER,
             prompt_text=prompt_text,
             prompt_active=prompt_active,
@@ -1034,10 +1034,10 @@ def build_claude_tiers() -> tuple[GifTimeline, list[int]]:
         draw_spans(
             img, draw, PAD_X + 20, 78,
             [
-                Span('Context window', INK, bold=True),
+                Span('Context gravity', INK, bold=True),
                 Span('  ·  ', DIM),
                 Span('148k → 12k' if ctx_k <= 12 else f'{ctx_k}k / 200k', bar_col, bold=True),
-                Span('   (−92% per turn)' if ctx_k <= 12 else '   heavy context cost', MINT if ctx_k <= 12 else MUTED),
+                Span('   (−92% tok/turn)' if ctx_k <= 12 else '   >150k replay leak caught', MINT if ctx_k <= 12 else MUTED),
             ],
             size=14,
         )
@@ -1053,10 +1053,10 @@ def build_claude_tiers() -> tuple[GifTimeline, list[int]]:
                 img, draw, PAD_X, 198, AMBER,
                 [
                     Span('', AMBER, icon='spark', icon_size=13),
-                    Span('  Heavy context burns weekly fast → ', MUTED),
+                    Span('  Leak caught (>150k streak) → ', MUTED),
                     Span('/compact', INK, bold=True),
-                    Span(' + switch to ', MUTED),
-                    Span('Sonnet', MINT, bold=True),
+                    Span(' + step to ', MUTED),
+                    Span('Sonnet workhorse', MINT, bold=True),
                 ],
                 size=14,
             )
@@ -1070,14 +1070,14 @@ def build_claude_tiers() -> tuple[GifTimeline, list[int]]:
             )
 
         if did_sonnet:
-            draw_committed_prompt(img, draw, PAD_X, 248, MINT, cmd_c2, right_note='sonnet active', right_color=MINT, right_icon='check')
+            draw_committed_prompt(img, draw, PAD_X, 248, MINT, cmd_c2, right_note='implementor tier', right_color=MINT, right_icon='check')
             draw_nudge(
                 img, draw, PAD_X, 304, MINT,
                 [
                     Span('', MINT, icon='spark', icon_size=13),
-                    Span('  Opus for plan → ', INK_SOFT),
-                    Span('Sonnet for edits', MINT, bold=True),
-                    Span('  ·  subagents capped', MUTED),
+                    Span('  Opus plans → ', INK_SOFT),
+                    Span('Sonnet builds fast', MINT, bold=True),
+                    Span('  ·  fork bloat capped', MUTED),
                 ],
                 size=14,
             )
@@ -1092,12 +1092,12 @@ def build_claude_tiers() -> tuple[GifTimeline, list[int]]:
         progress: float,
     ) -> Image.Image:
         footer = [
-            Span('', CORAL, icon='cross', icon_size=10), Span(' Claude weekly 0% (42h)   ', CORAL),
-            Span('', VIOLET, icon='dot', icon_size=10), Span(' AGY Claude/GPT 97% (6d)', INK_SOFT),
+            Span('', CORAL, icon='cross', icon_size=10), Span(' Claude weekly 0% (30h)   ', CORAL),
+            Span('', VIOLET, icon='dot', icon_size=10), Span(' AGY Claude/GPT 100% (7d)', INK_SOFT),
         ]
         img, draw = create_terminal_frame(
-            title='claude',
-            subtitle='tiers · /compact · agy overflow',
+            title='claude · v0.8',
+            subtitle='context gravity · role split · overflow',
             right_label='overflow · 2/2',
             accent=VIOLET if submitted else CORAL,
             prompt_text=prompt_text,
@@ -1113,8 +1113,8 @@ def build_claude_tiers() -> tuple[GifTimeline, list[int]]:
 
         # Clean 2-bar quota contrast strip
         col_w = 442
-        draw_mini_gauge_col(img, draw, PAD_X, 66, col_w, 'Claude Weekly', '0% · resets 42h', 0, CORAL, 'native quota exhausted')
-        draw_mini_gauge_col(img, draw, PAD_X + col_w + 44, 66, col_w, 'AGY Claude/GPT', '97% · resets 6d', 97, VIOLET, 'overflow quota ready')
+        draw_mini_gauge_col(img, draw, PAD_X, 66, col_w, 'Claude Weekly', '0% · resets 30h', 0, CORAL, 'native quota exhausted')
+        draw_mini_gauge_col(img, draw, PAD_X + col_w + 44, 66, col_w, 'AGY Claude/GPT', '100% · resets 7d', 100, VIOLET, 'separate pool untouched')
 
         if submitted:
             draw_committed_prompt(img, draw, PAD_X, 166, CORAL, cmd_b)
@@ -1127,7 +1127,7 @@ def build_claude_tiers() -> tuple[GifTimeline, list[int]]:
                     Span('', CORAL, icon='cross', icon_size=13),
                     Span('  Claude weekly ', INK_SOFT),
                     Span('0%', CORAL, bold=True),
-                    Span('  (resets 42h)', MUTED),
+                    Span('  (resets 30h)', MUTED),
                 ],
                 size=15,
             )
@@ -1135,8 +1135,8 @@ def build_claude_tiers() -> tuple[GifTimeline, list[int]]:
                 img, draw, PAD_X + 20, 282,
                 [
                     Span('', VIOLET, icon='spark', icon_size=14),
-                    Span('  Overflow ready → ', INK),
-                    Span("AGY's Claude/GPT quota (97% left)", VIOLET, bold=True),
+                    Span('  Auto-overflow → ', INK),
+                    Span("AGY's Claude/GPT quota (100% left)", VIOLET, bold=True),
                 ],
                 size=15,
             )
@@ -1214,14 +1214,14 @@ def build_pi_guard() -> tuple[GifTimeline, list[int]]:
         hint = '↵ enter' if (prompt_active and prompt_text in (cmd1, cmd2)) else ''
 
         img, draw = create_terminal_frame(
-            title='pi · guard',
-            subtitle='plain-english routing',
-            right_label='~/aispend-live',
+            title='pi-guard · v0.8',
+            subtitle='turn-1 autopilot · role split & failover',
+            right_label='~/my-app',
             accent=MINT,
             prompt_text=prompt_text,
             prompt_active=prompt_active,
             cursor_on=cursor_on,
-            prompt_placeholder='Type a rule or task in plain English...',
+            prompt_placeholder='Just type your task (Autopilot ON from Turn 1)...',
             prompt_hint=hint,
             footer_spans=footer,
             step_idx=1 if step2_submitted else 0,
@@ -1232,14 +1232,19 @@ def build_pi_guard() -> tuple[GifTimeline, list[int]]:
         if not step1_done:
             draw_spans(
                 img, draw, PAD_X, 78,
-                [Span('', MINT, icon='spark', icon_size=14), Span('  Pi Guard', INK, bold=True), Span('  ·  Natural-language routing & failover', MUTED)],
+                [Span('', MINT, icon='spark', icon_size=14), Span('  pi-guard', INK, bold=True), Span('  ·  Turn-1 Autopilot active (port 9021 ready)', MUTED)],
                 size=15,
             )
             col_w = 282
             gap = 40
-            draw_mini_gauge_col(img, draw, PAD_X, 128, col_w, 'Antigravity', '72%', 72, MINT, 'ready')
+            draw_mini_gauge_col(img, draw, PAD_X, 128, col_w, 'Antigravity', '72%', 72, MINT, 'Neon-medium ready')
             draw_mini_gauge_col(img, draw, PAD_X + col_w + gap, 128, col_w, 'Codex', '5%', 5, AMBER, 'resets 11h')
             draw_mini_gauge_col(img, draw, PAD_X + (col_w + gap) * 2, 128, col_w, 'Claude', '0%', 0, CORAL, 'exhausted')
+            draw_nudge(
+                img, draw, PAD_X, 214, MINT,
+                [Span('', MINT, icon='spark', icon_size=13), Span('  Auto-Role Split: Carbon plans · Neon-medium builds · Luna verifies', MUTED)],
+                size=14,
+            )
             return img
 
         # Step 1 committed + instant local badge
@@ -1260,7 +1265,7 @@ def build_pi_guard() -> tuple[GifTimeline, list[int]]:
         )
 
         if step2_submitted:
-            draw_committed_prompt(img, draw, PAD_X, 166, MINT, cmd2)
+            draw_committed_prompt(img, draw, PAD_X, 166, MINT, cmd2, right_note='implementor', right_color=SKY)
 
         if route_stage > 0:
             draw_subtle_card(draw, PAD_X, 214, WIDTH - PAD_X, 388, fill=SURFACE, outline=BORDER)
@@ -1269,14 +1274,14 @@ def build_pi_guard() -> tuple[GifTimeline, list[int]]:
             if route_stage >= 3:
                 draw.line((PAD_X + 27, 256, PAD_X + 27, 292), fill='#2c3947', width=2)
 
-            # Step 1: Running on AGY Gemini 4 Neon -> quota wall caught
+            # Step 1: Running on AGY Neon-medium -> quota wall caught
             s1_col = AMBER if route_stage >= 2 else SKY
             draw_spans(
                 img, draw, PAD_X + 20, 236,
                 [
                     Span('', s1_col, icon='dot', icon_size=14),
-                    Span('  Running on ', MUTED),
-                    Span('AGY Gemini 4 Neon', INK, bold=True),
+                    Span('  Implementor: ', MUTED),
+                    Span('AGY Neon-medium', INK, bold=True),
                 ],
                 size=14,
             )
@@ -1313,7 +1318,7 @@ def build_pi_guard() -> tuple[GifTimeline, list[int]]:
                     [
                         Span('', MINT, icon='check', icon_size=14),
                         Span('  24/24 tests passed', MINT, bold=True),
-                        Span('  ·  handoff saved  ·  Claude untouched', MUTED),
+                        Span('  ·  16k log trim ON  ·  Claude untouched', MUTED),
                     ],
                     size=14,
                 )
@@ -1352,12 +1357,12 @@ def build_pi_guard() -> tuple[GifTimeline, list[int]]:
 
 
 # =============================================================================
-# GIF 5: Main Guard Walkthrough (Replaces old 635KB text blob!)
+# GIF 5: Main Guard Walkthrough — Turn-1 Autopilot, Waste Trim & Failover
 # =============================================================================
 def build_guard_walkthrough() -> tuple[GifTimeline, list[int]]:
     tl = GifTimeline()
-    cmd1 = '/guard'
-    cmd2 = 'fix the auth flow'
+    cmd1 = 'implement token waste audit & run tests'
+    cmd2 = '/guard waste'
 
     def render_step1(
         prompt_text: str,
@@ -1368,22 +1373,22 @@ def build_guard_walkthrough() -> tuple[GifTimeline, list[int]]:
         progress: float,
     ) -> Image.Image:
         footer = [
-            Span('Guard ', MUTED),
-            Span('active' if submitted else 'standby', MINT if submitted else DIM, bold=submitted),
+            Span('Autopilot ', MUTED),
+            Span('ON · Turn 1', MINT, bold=True),
             Span('  ·  ', DIM),
             Span('', MINT, icon='dot', icon_size=10), Span(' AGY 72%   ', MUTED),
             Span('', AMBER, icon='ring', icon_size=10), Span(' Codex 24%   ', MUTED),
             Span('', CORAL, icon='cross', icon_size=10), Span(' Claude 0%', MUTED),
         ]
         img, draw = create_terminal_frame(
-            title='ai spend guard',
-            subtitle='connect once · protect every turn',
-            right_label='step 1/3 · check',
+            title='ai spend guard · v0.8',
+            subtitle='turn-1 autopilot · zero slash ceremony',
+            right_label='step 1/3 · route',
             accent=MINT,
             prompt_text=prompt_text,
             prompt_active=prompt_active,
             cursor_on=cursor_on,
-            prompt_placeholder='Ask your agent...' if submitted else 'Type /guard to activate...',
+            prompt_placeholder='Just type your task — Autopilot is already ON...',
             prompt_hint='↵ enter' if (prompt_active and prompt_text == cmd1) else '',
             footer_spans=footer,
             step_idx=0,
@@ -1394,20 +1399,20 @@ def build_guard_walkthrough() -> tuple[GifTimeline, list[int]]:
         if not submitted:
             draw_spans(
                 img, draw, PAD_X, 92,
-                [Span('', MINT, icon='spark', icon_size=14), Span('  AI Spend Guard', INK, bold=True), Span('  ·  Local allowance monitor & failover', MUTED)],
+                [Span('', MINT, icon='spark', icon_size=14), Span('  pi-guard', INK, bold=True), Span('  ·  Controller synced (200ms) · Role Router ready', MUTED)],
                 size=15,
             )
-            draw.text((PAD_X, 132), 'Reads your local Antigravity, Codex, and Claude limits — zero cloud keys.', font=ASSETS.mono(14), fill=MUTED)
+            draw.text((PAD_X, 132), 'No /guard setup needed — classifies prompt role & picks your best open quota.', font=ASSETS.mono(14), fill=MUTED)
             return img
 
-        draw_committed_prompt(img, draw, PAD_X, 64, MINT, cmd1, right_note='active', right_color=MINT, right_icon='check')
+        draw_committed_prompt(img, draw, PAD_X, 64, MINT, cmd1, right_note='implementor · <1ms', right_color=MINT, right_icon='check')
 
         # Clean 3-bar visual quota strip
         draw_subtle_card(draw, PAD_X, 114, WIDTH - PAD_X, 278, fill=SURFACE, outline=BORDER)
         rows = [
-            ('Antigravity', 72 * bars_pct, '72% left', 'active · ready', MINT),
-            ('Codex', 24 * bars_pct, '24% left', 'standby', AMBER),
-            ('Claude', 0, '0% left', 'resets 42h', CORAL),
+            ('Antigravity', 72 * bars_pct, '72% left', 'Neon-medium · active', MINT),
+            ('Codex', 24 * bars_pct, '24% left', 'Terra · standby', AMBER),
+            ('Claude', 0, '0% left', 'resets 30h', CORAL),
         ]
         for idx, (name, pct, pct_txt, tag, col) in enumerate(rows):
             ry = 138 + idx * 46
@@ -1425,9 +1430,9 @@ def build_guard_walkthrough() -> tuple[GifTimeline, list[int]]:
                 img, draw, PAD_X, 308, MINT,
                 [
                     Span('', MINT, icon='check', icon_size=14),
-                    Span('  Active  ·  routing to ', MINT, bold=True),
-                    Span('Antigravity', INK, bold=True),
-                    Span('  ·  Claude protected', MUTED),
+                    Span('  Implementor → ', MINT, bold=True),
+                    Span('AGY Neon-medium (medium)', INK, bold=True),
+                    Span('  ·  Frontier saved for planning', MUTED),
                 ],
                 size=14,
             )
@@ -1445,17 +1450,17 @@ def build_guard_walkthrough() -> tuple[GifTimeline, list[int]]:
         footer = [
             Span('Guard · ', MUTED),
             Span('', MINT, icon='dot', icon_size=10), Span(' AGY 68%   ', INK_SOFT),
-            Span('1 log trimmed · 1 loop blocked · $0 extra' if stage >= 5 else 'monitoring turn...', MUTED),
+            Span('42KB→4KB trimmed · loop blocked · −24% tok/turn vs 7d' if stage >= 5 else 'catching waste in real time...', MUTED),
         ]
         img, draw = create_terminal_frame(
-            title='ai spend guard',
-            subtitle='auto-trim logs · stop tool loops',
-            right_label='step 2/3 · protect',
+            title='ai spend guard · v0.8',
+            subtitle='catch token waste · stop tool loops',
+            right_label='step 2/3 · waste guard',
             accent=SKY,
             prompt_text=prompt_text,
             prompt_active=prompt_active,
             cursor_on=cursor_on,
-            prompt_placeholder='Ask your agent...',
+            prompt_placeholder='Ask your agent or run /guard waste...',
             prompt_hint='↵ enter' if (prompt_active and prompt_text == cmd2) else '',
             footer_spans=footer,
             step_idx=1,
@@ -1466,23 +1471,23 @@ def build_guard_walkthrough() -> tuple[GifTimeline, list[int]]:
         if not submitted:
             draw_nudge(
                 img, draw, PAD_X, 74, MINT,
-                [Span('', MINT, icon='check', icon_size=13), Span('  Guard active  ·  AGY 72% ready', MUTED)],
+                [Span('', MINT, icon='check', icon_size=13), Span('  Running on AGY Neon-medium  ·  16k log trim & loop guard armed', MUTED)],
                 size=14,
             )
             return img
 
-        draw_committed_prompt(img, draw, PAD_X, 64, SKY, cmd2)
+        draw_committed_prompt(img, draw, PAD_X, 64, SKY, cmd2, right_note='live 24h vs 7d', right_color=SKY)
 
         if stage >= 1:
             draw_subtle_card(draw, PAD_X, 114, WIDTH - PAD_X, 344, fill=SURFACE, outline=BORDER)
-            # Row 1: Routed
+            # Row 1: Empirical 24h vs 7d scorecard
             draw_spans(
                 img, draw, PAD_X + 20, 138,
                 [
-                    Span('', MINT, icon='dot', icon_size=12),
-                    Span('  Routed to ', MUTED),
-                    Span('Antigravity', INK, bold=True),
-                    Span('  (72% ready)', MUTED),
+                    Span('', MINT, icon='spark', icon_size=13),
+                    Span('  Scorecard: ', MUTED),
+                    Span('112k tok/turn', INK, bold=True),
+                    Span('  (−24% leaner vs 7d baseline)', MINT, bold=True),
                 ],
                 size=15,
             )
@@ -1522,7 +1527,7 @@ def build_guard_walkthrough() -> tuple[GifTimeline, list[int]]:
                 )
                 draw_spans(
                     img, draw, PAD_X + 20, 304,
-                    [Span('', MINT, icon='check', icon_size=13), Span('  Agent steered back on track automatically', MUTED)],
+                    [Span('', MINT, icon='check', icon_size=13), Span('  Context gravity & retry churn prevented automatically', MUTED)],
                     size=13,
                 )
 
@@ -1537,18 +1542,18 @@ def build_guard_walkthrough() -> tuple[GifTimeline, list[int]]:
             Span('Guard · ', MUTED),
             Span('', AMBER, icon='ring', icon_size=10), Span(f' AGY {int(agy_pct)}%   ', MUTED),
             Span('', MINT if stage >= 2 else SKY, icon='arrow_r', icon_size=10),
-            Span('Codex 21%   ' if stage >= 2 else 'Codex 24%   ', INK_SOFT, bold=True),
+            Span('Codex Terra 21%   ' if stage >= 2 else 'Codex 24%   ', INK_SOFT, bold=True),
             Span('', CORAL, icon='cross', icon_size=10), Span(' Claude 0%  ·  handoff saved', MUTED),
         ]
         img, draw = create_terminal_frame(
-            title='ai spend guard',
+            title='ai spend guard · v0.8',
             subtitle='allowance drops · seamless handoff',
             right_label='step 3/3 · switch',
             accent=MINT if stage >= 2 else AMBER,
             prompt_text='',
             prompt_active=False,
             cursor_on=False,
-            prompt_placeholder='Session continuing on Codex...',
+            prompt_placeholder='Session continuing on Codex gpt-6.1-terra...',
             prompt_hint='zero interruption' if stage >= 2 else '',
             footer_spans=footer,
             step_idx=2,
@@ -1567,7 +1572,7 @@ def build_guard_walkthrough() -> tuple[GifTimeline, list[int]]:
         codex_pct = 21 if stage >= 2 else 24
         draw_mini_gauge_col(
             img, draw, PAD_X + col_w + 44, 64, col_w,
-            'Codex (next ready)', f'{codex_pct}% · active' if stage >= 2 else '24% · ready', codex_pct,
+            'Codex (gpt-6.1-terra)', f'{codex_pct}% · active' if stage >= 2 else '24% · ready', codex_pct,
             MINT if stage >= 2 else SKY,
             'picked up seamlessly' if stage >= 2 else 'standing by',
         )
@@ -1593,8 +1598,8 @@ def build_guard_walkthrough() -> tuple[GifTimeline, list[int]]:
                 [
                     Span('', MINT, icon='reroute', icon_size=14),
                     Span('  Switched to ', MUTED),
-                    Span('Codex', MINT, bold=True),
-                    Span('  ·  resumed auth flow automatically', MUTED),
+                    Span('Codex Terra', MINT, bold=True),
+                    Span('  ·  resumed task automatically', MUTED),
                 ],
                 size=14,
             )
@@ -1603,8 +1608,8 @@ def build_guard_walkthrough() -> tuple[GifTimeline, list[int]]:
                 img, draw, PAD_X + 20, 314,
                 [
                     Span('', MINT, icon='check', icon_size=14),
-                    Span('  Auth flow fixed', MINT, bold=True),
-                    Span('  ·  19/19 tests passed  ·  zero lost context', MUTED),
+                    Span('  Waste audit shipped', MINT, bold=True),
+                    Span('  ·  −24% tok/turn vs 7d  ·  $0 API', MUTED),
                 ],
                 size=15,
             )
@@ -1612,11 +1617,11 @@ def build_guard_walkthrough() -> tuple[GifTimeline, list[int]]:
         return img
 
     steps: list[tuple[Callable[[float], Image.Image], int]] = []
-    # Step 1: type /guard
+    # Step 1: type task directly with Turn-1 Autopilot ON
     steps.append((lambda p: render_step1('', True, True, False, 0.0, p), 320))
-    for pref in typing_chunks(cmd1, chunk=1):
-        steps.append((lambda p, t=pref: render_step1(t, True, True, False, 0.0, p), 72))
-    steps.append((lambda p: render_step1(cmd1, True, True, False, 0.0, p), 160))
+    for pref in typing_chunks(cmd1, chunk=2):
+        steps.append((lambda p, t=pref: render_step1(t, True, True, False, 0.0, p), 56))
+    steps.append((lambda p: render_step1(cmd1, True, True, False, 0.0, p), 180))
     for mult in [0.35, 0.72, 1.0]:
         steps.append((lambda p, m=mult: render_step1('', False, False, True, m, p), 140))
     step1_idx = len(steps) - 1

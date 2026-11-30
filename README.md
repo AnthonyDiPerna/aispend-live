@@ -6,11 +6,11 @@ No mode-picking, no cloud accounts, no proxies, and zero prompt text ever leaves
 
 ---
 
-## Quick Start: From Telemetry to Active Autopilot
+## Quick Start: Zero Dependencies — Unzip & Run
 
-```powershell
-npm install
+Requires Node 22+ (`>=22.5.0`). Root `package.json` has **zero external npm dependencies**, so every CLI check and local dashboard runs immediately:
 
+```bash
 # 1. Inspect live quotas, Auto-Role Split, Surface Verdict & Reset Schedule (1s)
 npm run check
 
@@ -18,7 +18,7 @@ npm run check
 npm run waste
 
 # 3. Just work — Zero-Command Autopilot (pick either workflow):
-npm run go          # Turn-1 Autopilot in Pi (controller + role router + 16k trim + failover ON)
+npm run go          # Turn-1 Autopilot in Pi (or winning native CLI if Pi isn't set up yet)
 npm run go:native   # Spawns the winning native CLI (AGY / Codex / Claude) with right model & effort
 ```
 
@@ -71,7 +71,9 @@ See the [release history](CHANGELOG.md), [Pi package & setup guide](integrations
 # Zero-command Autopilot & launchers
 npm run go                     # Start/sync controller (Autopilot ON) & open guarded Pi in cwd
 npm run go:native              # Start/sync controller & spawn winning native CLI (pass -- --hooks to add repo hooks)
+npm run pi:setup               # One-command cross-OS local Pi runtime + move-proof pi-guard PATH shim
 npm run pi:install             # Preview (or -- --apply) native Pi package & pi-guard PATH setup
+npm run guard:restart          # Cleanly restart local controller on port 9021 (Windows, macOS, Linux)
 npm run launch                 # Inspect or spawn (-- --run) specific --role plan|implement|review or --tool
 
 # Multi-subscription check-in & token efficiency proof

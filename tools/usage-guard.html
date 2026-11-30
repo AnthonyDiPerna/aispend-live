@@ -2,13 +2,13 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="application-version" content="0.7.2">
+<meta name="application-version" content="0.8.0">
 <title>AI Spend Guard — Plan through your next reset</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2307090c'/%3E%3Cpath d='M8 24V16h4v8m4 0V8h4v16' stroke='%234ade80' stroke-width='2.5'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="usage-guard.css?v=0.7.2">
+<link rel="stylesheet" href="usage-guard.css?v=0.8.0">
 </head>
 <body><main>
-<header><a class="brand" href="/"><span class="brand-mark">AI</span> AI Spend <span class="tag">/ Guard 0.4.2</span></a><nav class="topnav" aria-label="Main"><a href="#playbook">Playbook</a><a href="#walkthrough">Walkthrough</a><a href="#timeline">Resets</a><a class="optional" href="#settings">Settings</a></nav></header>
+<header><a class="brand" href="/"><span class="brand-mark">AI</span> AI Spend <span class="tag">/ Guard 0.8.0</span></a><nav class="topnav" aria-label="Main"><a href="#playbook">Playbook</a><a href="#walkthrough">Walkthrough</a><a href="#timeline">Resets</a><a class="optional" href="#settings">Settings</a></nav></header>
 <div id="demoBanner" class="banner hidden">Demo data. This server cannot authorize model requests. Change the simulator clock without spending tokens.</div>
 <div class="intro"><h1>Make every allowance last through the week.</h1>
 <p class="lead">Load-balances Antigravity, Codex, Claude, and optional custom subscriptions locally, shows every tuning lever, and routes around resets automatically when connected to Pi.</p>
@@ -32,18 +32,18 @@
 
 <section class="section walkthrough-hero" id="walkthrough">
 <div class="walkthrough-head">
-<div><h2>See it work</h2><p class="caption">Type <code>/guard</code> once — Guard checks all three allowances, trims oversized output, stops loops, and switches plans before a quota wall.</p></div>
-<a href="guard-walkthrough.gif?v=0.7.2" class="secondary" target="_blank" rel="noopener">Open full GIF ↗</a>
+<div><h2>See it work</h2><p class="caption">Run <code>pi-guard</code> or <code>npm run go</code> — Turn-1 Autopilot routes Frontier planners vs. fast workhorses, trims oversized logs, blocks loops, and fails over before a quota wall.</p></div>
+<a href="guard-walkthrough.gif?v=0.8.0" class="secondary" target="_blank" rel="noopener">Open full GIF ↗</a>
 </div>
 <div class="walkthrough-stage">
-<a href="guard-walkthrough.gif?v=0.7.2" target="_blank" rel="noopener"><img src="guard-walkthrough.gif?v=0.7.2" alt="Animated terminal walkthrough showing /guard checking AGY, Codex, and Claude quotas, trimming a 42KB tool output, blocking a repeated loop, saving a handoff, and failing over to the next ready subscription." width="1000" height="560"></a>
+<a href="guard-walkthrough.gif?v=0.8.0" target="_blank" rel="noopener"><img src="guard-walkthrough.gif?v=0.8.0" alt="Animated terminal walkthrough showing Turn-1 Autopilot in pi-guard classifying Implementor on Neon-medium, trimming a 42KB log to 4KB, blocking a 3x tool loop, saving a handoff, and failing over to Codex." width="1000" height="560"></a>
 </div>
 <div class="walkthrough-foot">
 <div class="walkthrough-cmds">
-<button type="button" class="cmd-chip" data-copy="/guard">/guard</button>
-<button type="button" class="cmd-chip" data-copy="/guard-check">/guard-check</button>
+<button type="button" class="cmd-chip" data-copy="pi-guard">pi-guard</button>
+<button type="button" class="cmd-chip" data-copy="npm run waste">npm run waste</button>
+<button type="button" class="cmd-chip" data-copy="/guard waste">/guard waste</button>
 <button type="button" class="cmd-chip" data-copy="/guard-order auto">/guard-order auto</button>
-<button type="button" class="cmd-chip" data-copy="/guard-start">/guard-start</button>
 </div>
 <span class="caption">No subscription or API credits spent in this recording.</span>
 </div>
@@ -96,7 +96,7 @@
 <div><h3 style="margin-bottom:10px">Report a banked reset</h3><form id="creditReport" class="form"><label>Provider<select name="provider"><option value="codex">Codex</option><option value="claude">Claude</option><option value="agy">Antigravity</option></select></label><label>Resets available<input name="count" type="number" min="0" max="100" step="1" value="1" required></label><label>Restores<select name="scope"><option value="unknown">Unknown</option><option value="weekly">Weekly allowance</option><option value="short">Short window</option><option value="both">Both</option></select></label><label>Expires (optional)<input name="expiresAt" type="datetime-local"></label><button class="full secondary">Save reported inventory</button></form></div>
 </div></div></details>
 
-<details class="drawer" id="connect"><summary>Connect Pi &amp; harness protection coverage</summary><div class="drawer-body"><ol class="setup"><li>Start the local controller with <code>npm run guard</code>.</li><li>Install the extension using <code>integrations/pi/README.md</code>.</li><li>Sign in to each provider in Pi, then run <code>/guard</code>. Models are selected automatically.</li><li>Guard activates <code>aispend/guard</code>. Every routed request checks these rules.</li></ol><div id="profileSummary" class="profile-summary"></div><p id="adviceSummary" class="caption"></p><div id="adviceReasons" style="margin-top:8px"></div><button id="applyAdvice" class="secondary hidden" style="margin-top:10px">Apply usage recommendations</button><div id="harnessCoverage"></div><p class="notes">Native hook adapters are tested against their documented event contracts; install instructions in <code>integrations/native/README.md</code>.</p></div></details>
+<details class="drawer" id="connect"><summary>Connect Pi &amp; harness protection coverage</summary><div class="drawer-body"><ol class="setup"><li>Run <code>npm run pi:setup</code> once to install the pinned local Pi runtime and move-proof <code>pi-guard</code> command (Windows, macOS, Linux).</li><li>Open <code>pi-guard</code> (or <code>npm run go</code>) in any project folder — port 9021 controller starts automatically in ~200ms with Turn-1 Autopilot ON.</li><li>Sign in to providers in Pi (<code>/login</code> for OpenAI/Codex; Claude &amp; Antigravity reuse your existing CLI logins).</li><li>Every routed request through <code>aispend/guard</code> enforces these rules automatically; run <code>/guard waste</code> anytime for your 7-day leak scorecard.</li></ol><div id="profileSummary" class="profile-summary"></div><p id="adviceSummary" class="caption"></p><div id="adviceReasons" style="margin-top:8px"></div><button id="applyAdvice" class="secondary hidden" style="margin-top:10px">Apply usage recommendations</button><div id="harnessCoverage"></div><p class="notes">Native hook adapters are move-proof across folder/drive changes and tested against documented event contracts; see <code>integrations/native/README.md</code>.</p></div></details>
 
 <details class="drawer" id="impact"><summary>Live work, cost &amp; what Guard saved</summary><div class="drawer-body"><div class="row" style="margin-bottom:12px"><h3>Live work &amp; cost</h3> <span id="liveStatus" class="tag">Connecting</span></div><div id="spend" class="spend"></div><div class="row" style="margin:22px 0 10px"><h3>What Guard saved</h3> <span id="impactScope" class="tag">Waiting for evidence</span></div><div id="impactTotals" class="spend"></div><div id="impactExplanation" style="margin-top:12px"></div><p id="impactMethod" class="notes"></p><div id="impactEvidence" style="margin-top:8px"></div><button id="downloadImpact" class="secondary" style="margin-top:12px">Download impact report</button></div></details>
 
@@ -214,7 +214,7 @@ $('applyAdvice').classList.toggle('hidden',!Object.keys(advice.changes||{}).leng
 $('timeline').innerHTML=data.resetTimeline.map(w=>`<li><span><strong>${names[w.provider]}</strong> <small>${esc(w.windowId)} · ${w.hoursLeft>0?`${w.hoursLeft.toFixed(1)} hours away`:'reset time passed'}</small></span> <time>${date(w.resetAt)}</time></li>`).join('')||'<li class="caption">Add allowance readings to build your reset calendar.</li>';
 $('nextReview').textContent=data.nextReviewAt?`Next conservative availability review: ${date(data.nextReviewAt)}. Both short and weekly constraints must allow work.`:'Refresh missing readings to plan your next available work window.';
 if(!formLoaded){for(const [key,value] of Object.entries(data.configuredPolicy||data.policy)){const field=$('policy').elements.namedItem(key);if(field)field.value=Array.isArray(value)?value.join(','):String(value);}formLoaded=true;}
-$('tasks').innerHTML=(data.tasks||[]).length?`<table><thead><tr><th>Task</th><th>Provider</th><th>Requests</th><th>Reported tokens</th><th>Output trimmed</th><th>Status</th><th></th></tr></thead><tbody>${data.tasks.map(t=>`<tr><td>${esc(t.id.slice(0,10))}</td><td>${esc(names[t.provider]||'—')}</td><td>${nf.format(t.requests)}</td><td>${nf.format(t.totalTokens)}</td><td>${nf.format(t.removedChars||0)} chars</td><td>${esc(t.status)}</td><td><button class="secondary" data-renew="${esc(t.id)}">Renew task budget</button></td></tr>`).join('')}</tbody></table>`:'<p class="caption">No guarded requests yet. Run /guard in Pi and select aispend/guard to start.</p>';
+$('tasks').innerHTML=(data.tasks||[]).length?`<table><thead><tr><th>Task</th><th>Provider</th><th>Requests</th><th>Reported tokens</th><th>Output trimmed</th><th>Status</th><th></th></tr></thead><tbody>${data.tasks.map(t=>`<tr><td>${esc(t.id.slice(0,10))}</td><td>${esc(names[t.provider]||'—')}</td><td>${nf.format(t.requests)}</td><td>${nf.format(t.totalTokens)}</td><td>${nf.format(t.removedChars||0)} chars</td><td>${esc(t.status)}</td><td><button class="secondary" data-renew="${esc(t.id)}">Renew task budget</button></td></tr>`).join('')}</tbody></table>`:'<p class="caption">No guarded requests yet. Run pi-guard (or npm run go) in any project folder — Turn-1 Autopilot routes through aispend/guard automatically.</p>';
 $('activity').innerHTML=(data.events||[]).slice().reverse().map(e=>`<p><span class="caption">${date(e.at)}</span> · ${esc(e.detail)}</p>`).join('')||'<p class="caption">Decisions will appear here. No model calls are made by this dashboard.</p>';
 if(data.syncError){$('error').textContent=data.syncError;$('error').classList.remove('hidden');}}
 

@@ -17,13 +17,25 @@ const {analyzeTokenWaste}=GuardWaste;
 ${demoState.toString()}
 ${demoModels.toString()}
 let playgroundState=demoState();
+playgroundState.observations=playgroundState.observations.map(o=>o.provider==='agy'?{...o,windowId:'gemini:weekly',modelFamily:'gemini'}:o);
+playgroundState.observations.push({provider:'agy',windowId:'claude-gpt:weekly',windowMinutes:10080,usedPercent:4,resetAt:new Date(Date.now()+96*3600000).toISOString(),observedAt:new Date(Date.now()-60000).toISOString(),source:'demo',modelFamily:'claude-gpt'});
 playgroundState.bindings={claude:{provider:'claude-code',model:'example-claude-balanced'},codex:{provider:'openai',model:'example-codex-balanced'}};
 applyAdvice(playgroundState);
+function demoWasteEvents(t=Date.now()){
+  const ev=[];
+  for(let i=0;i<16;i++)ev.push({provider:'claude',model:'claude-opus-5-5',sessionId:'demo-base',timestampMs:t-3*86400000+i*60000,totalTokens:195000,tokens:{inputTokens:15000,cacheReadInputTokens:176000,outputTokens:4000}});
+  for(let i=0;i<10;i++)ev.push({provider:'agy',model:'gemini-4-neon-medium',sessionId:'demo-lean-'+i,timestampMs:t-7200000+i*60000,totalTokens:78000,tokens:{inputTokens:4500,cacheReadInputTokens:71000,outputTokens:2500}});
+  ev.push({provider:'codex',model:'gpt-6.2-sol',sessionId:'demo-cliff',timestampMs:t-3600000,totalTokens:308000,tokens:{inputTokens:298000,cachedInputTokens:220000,outputTokens:10000}});
+  for(let i=0;i<5;i++)ev.push({provider:'claude',model:'claude-sonnet-5',sessionId:'demo-gravity',timestampMs:t-2400000+i*15000,totalTokens:174000,tokens:{inputTokens:14000,cacheReadInputTokens:157000,outputTokens:3000}});
+  for(let i=0;i<3;i++)ev.push({provider:'codex',model:'gpt-6.1-terra',sessionId:'demo-fast',timestampMs:t-1200000+i*15000,totalTokens:48000,reasoningEffort:'xhigh',serviceTier:'priority',tokens:{inputTokens:47800,cachedInputTokens:42000,outputTokens:200}});
+  return ev;
+}
 function playgroundView(){
-  const plan=buildPlan(playgroundState);
-  const optimizer=buildOptimizationPlan(plan,playgroundState.insights);
+  const now=Date.now();
+  const plan=buildPlan(playgroundState,now);
+  const optimizer=buildOptimizationPlan(plan,playgroundState.insights,now);
   const impact=GuardImpact.impactReport(playgroundState);
-  const waste=analyzeTokenWaste({events:[],insights:playgroundState.insights,optimizer,impact});
+  const waste=analyzeTokenWaste({events:demoWasteEvents(now),insights:playgroundState.insights,optimizer,impact,now});
   return {demo:true,...plan,optimizer,waste,impact,harnesses:Object.entries(${JSON.stringify(COVERAGE)}).map(([id,value])=>({id,...value})),models:demoModels(),advice:buildAdvice(playgroundState),advisor:playgroundState.advisor,insights:playgroundState.insights,tasks:[],events:playgroundState.events};
 }
 async function playgroundApi(route,body){

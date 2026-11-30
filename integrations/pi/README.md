@@ -1,9 +1,6 @@
-# AI Spend Guard for Pi 0.3.3 (AI Spend Live 0.6.4 preview)
+# AI Spend Guard for Pi 0.8.0 (`aispend-pi-guard`)
 
-Run `/guard` to activate the guarded model, automatic tuning and bounded loop
-recovery. `/guard status` only inspects. Once activated, selecting a subscription
-model updates its preference and keeps requests routed through Guard. Use
-`/guard-unlock` only when you deliberately want to select an unguarded model.
+Launch `pi-guard` in any project folder (after running `npm run pi:setup` once) or run `npm run go`: the loopback controller on port `9021` starts automatically in ~200ms with **Turn-1 Autopilot, automatic Role Tiering, bounded loop recovery, and 16k log trimming ON** — no manual `/guard` activation required. Inside Pi, `/guard waste` displays your 7-day vs 24h Token Efficiency & Leak Scorecard, `/guard status` inspects state, and `/guard-unlock` deliberately selects an unguarded model.
 
 Repeated identical results block the next identical operation before execution.
 Guard writes a local handoff and allows one different approach per task by
@@ -207,7 +204,7 @@ Protocol reference: [Codex app-server account methods](https://learn.chatgpt.com
 
 ## First run
 
-Complete the [portable installation](#portable-installation) below, then run `integrations/pi/Start-Guard.ps1` from your terminal or a HerdR tab. The launcher creates an isolated Pi profile and leaves your existing Claude and Codex configuration in place.
+Run `npm run pi:setup` once from the `aispend-live` repository (Windows, macOS, or Linux), then type `pi-guard` inside any project folder (or `npm run go`). The pure-Node launcher creates an isolated Pi profile, leaves your existing Claude and Codex configurations intact, and auto-heals via `~/.aispend-live/repo-root.txt` even if you move `aispend-live` to another drive later.
 
 1. After launching Guard, open <http://127.0.0.1:9021> for your local controller. To try the synthetic playground separately, run `npm.cmd run site:preview` from the repository and open <http://127.0.0.1:9023/guard.html>.
 2. Wait for fresh readings from the automatic readers: Claude's account usage endpoint, Codex's native account API, and `agy --print /usage`. They use existing CLI logins and make no inference requests. Both account-wide and model-scoped windows are preserved. Missing readings remain unknown; manual entry is a fallback.
@@ -221,16 +218,20 @@ AGY quota monitoring uses the native CLI. Its Gemini, Claude/GPT, and Argon scop
 
 ## Portable installation
 
-Requires Node 22.19+ (tested on Node 24.13), Git, and a logged-in Claude CLI if using Claude.
+Requires Node 22.19+ (tested on Node 24.13), Git, and a logged-in Claude/Codex/AGY CLI.
 
-```powershell
-# Run from the aispend-live repository. Installation is local, not global.
-npm.cmd install --prefix .guard-runtime --ignore-scripts @earendil-works/pi-coding-agent@1.5.0
+```bash
+# Recommended one-command cross-platform setup (installs pinned .guard-runtime with --ignore-scripts + move-proof pi-guard shim):
+npm run pi:setup
+
+# Launch Turn-1 Autopilot in any project folder:
+pi-guard
+
+# Or manual step-by-step equivalent:
+npm install --prefix .guard-runtime --ignore-scripts @earendil-works/pi-coding-agent@1.5.0 @estebanforge/pi-antigravity-bridge@1.10.6
 git clone https://github.com/earendil-works/pi-claude-code .guard-runtime/pi-claude-code
 git -C .guard-runtime/pi-claude-code checkout d5b5e04c314d3452d357174d16d10dda34daa2d2
-# Optional: Antigravity routing through the official agy acp server (needs a logged-in agy CLI).
-npm.cmd install --prefix .guard-runtime --ignore-scripts @estebanforge/pi-antigravity-bridge@1.10.6
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File integrations/pi/Start-Guard.ps1 -ProjectPath C:\your\project
+npm run pi:install -- --apply
 ```
 
 The launcher pins Pi, starts the loopback controller if needed, and creates a separate profile in `.guard-data/pi-agent`. Cache warming and built-in automatic retries are disabled in that profile. Guard owns context checkpoints. The launcher loads only the official bridge and Guard extensions. On other platforms, use the same extension paths with `pi -e <bridge>/src/index.ts -e <repo>/integrations/pi/index.ts --model aispend/guard` and the equivalent isolated settings.
