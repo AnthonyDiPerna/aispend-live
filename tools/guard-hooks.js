@@ -33,14 +33,16 @@ function writeHookRunner(homeDir=os.homedir(),repoRoot=path.resolve(__dirname,'.
   return runnerPath;
 }
 
-function config(harness,scriptFile=__filename){
+// Without the controller a hook lets the work go on (--open), unless it was installed with --strict. Hooks installed before
+// 0.9 have neither word in their command and stay strict.
+function config(harness,scriptFile=__filename,{strict=false}={}){
   if(!EVENTS[harness])throw Error('Choose claude, codex or agy');
   const file=scriptFile.replaceAll('\\','/');
   if(/["`$\r\n]/.test(file))throw Error('Install Guard in a path without shell metacharacters');
   const hooks={};
   for(const event of Object.keys(EVENTS[harness])){
-    const handler={type:'command',command:`node "${file}" run ${harness} ${event}`,timeout:10};
-    if(harness==='claude')handler.onFailure='block';
+    const handler={type:'command',command:`node "${file}" run ${harness} ${event}${strict?'':' --open'}`,timeout:10};
+    if(strict && harness==='claude')handler.onFailure='block';
     hooks[event]=harness==='agy'&&!event.includes('Tool')?[handler]:[{hooks:[handler]}];
   }
   return harness==='agy'?{'ai-spend-guard':hooks}:{hooks};
@@ -75,14 +77,14 @@ function output(harness,event,result){
   if(event==='PreToolUse')return {hookSpecificOutput:{hookEventName:event,permissionDecision:'deny',permissionDecisionReason:reason}};
   return {continue:false,stopReason:reason,decision:'block',reason};
 }
-async function run(harness,event,input,fetcher=fetch){
+async function run(harness,event,input,fetcher=fetch,{open=false}={}){
   let decision;
   try{
     const endpoint=new URL(process.env.AI_SPEND_GUARD_URL||'http://127.0.0.1:9021');
     if(endpoint.protocol!=='http:'||!['127.0.0.1','localhost'].includes(endpoint.hostname))throw Error('Loopback controller required');
     const response=await fetcher(new URL('/api/native-event',endpoint),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(normalize(harness,event,input)),signal:AbortSignal.timeout(5000)});
     decision=await response.json();if(!response.ok)throw Error('Controller rejected native event');
-  }catch{decision={action:'pause',reason:'Guard could not verify the work budget. Start or repair the local controller before continuing.'};}
+  }catch{decision=open?{action:'allow'}:{action:'pause',reason:'Guard could not verify the work budget. Start or repair the local controller before continuing.'};}
   return output(harness,event,decision);
 }
 function install(harness,project,options={}){
@@ -90,7 +92,7 @@ function install(harness,project,options={}){
   const inTmp=root.startsWith(path.resolve(os.tmpdir()));
   const useRunner=Boolean(options.homeDir) || !inTmp;
   const scriptTarget=useRunner?writeHookRunner(options.homeDir||os.homedir(),options.repoRoot||path.resolve(__dirname,'..')):__filename;
-  const generated=config(harness,scriptTarget);
+  const generated=config(harness,scriptTarget,options);
   const file=path.join(root,harness==='claude'?'.claude/settings.local.json':harness==='codex'?'.codex/hooks.json':'.agents/hooks.json');
   const previous=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{};
   let merged;
@@ -107,18 +109,20 @@ function install(harness,project,options={}){
 function cli(argv=process.argv.slice(2)){
   return (async()=>{
     const [action,harness,event,...rest]=argv;
-    if(action==='config'){console.log(JSON.stringify(config(harness),null,2));return;}
+    if(action==='config'){console.log(JSON.stringify(config(harness,__filename,{strict:argv.includes('--strict')}),null,2));return;}
     if(action==='install'){
-      if(event!=='--project'||rest.length!==1)throw Error('Usage: install <claude|codex|agy> --project <directory>');
-      console.log('Installed '+install(harness,rest[0])+'. Restart the harness, review /hooks and trust the Guard hooks. See integrations/native/README.md for coverage.');return;
+      const strict=rest[1]==='--strict';
+      if(event!=='--project'||rest.length!==(strict?2:1))throw Error('Usage: install <claude|codex|agy> --project <directory> [--strict]');
+      console.log('Installed '+install(harness,rest[0],{strict})+'. Restart the harness, review /hooks and trust the Guard hooks. See integrations/native/README.md for coverage.');return;
     }
     if(action!=='run')throw Error('Usage: guard-hooks.js config|install|run <claude|codex|agy>');
     let raw='';for await(const chunk of process.stdin){raw+=chunk;if(raw.length>4*1024*1024)throw Error('Hook input too large');}
-    let result;try{result=await run(harness,event,JSON.parse(raw));}catch{result=output(harness,event,{action:'pause',reason:'Guard could not read this hook event.'});}
+    let result;try{result=await run(harness,event,JSON.parse(raw),fetch,{open:rest.includes('--open')});}catch{result=output(harness,event,{action:rest.includes('--open')?'allow':'pause',reason:'Guard could not read this hook event.'});}
     process.stdout.write(JSON.stringify(result));
   })().catch(error=>{
     const [action,harness,event]=argv;
-    if(action==='run' && EVENTS[harness]?.[event])process.stdout.write(JSON.stringify(output(harness,event,{action:'pause',reason:'Guard could not process this hook event. Check local setup before continuing.'})));
+    if(action==='run' && argv.includes('--open'))process.stdout.write('{}');
+    else if(action==='run' && EVENTS[harness]?.[event])process.stdout.write(JSON.stringify(output(harness,event,{action:'pause',reason:'Guard could not process this hook event. Check local setup before continuing.'})));
     else {process.stderr.write(error.message+'\n');process.exitCode=2;}
   });
 }

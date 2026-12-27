@@ -533,32 +533,44 @@ async function run() {
   assert.equal(agyTokens.totalTokens, 10250, "AGY input + cache_read + output are disjoint");
   assert(Math.abs(cacheHitRatio(agyTokens) - 0.9) < 1e-9, "AGY cacheHitRatio uses disjoint cacheReadInputTokens");
 
-  // Unverified newer models must not fabricate costs or mis-match legacy regexes
+  // Newer models use their own published rates (vendor pricing pages, 2026-12-24) and never a legacy row
   const fable52Cost = estimateCost("claude", "claude-fable-5-2", { inputTokens: 1000000, outputTokens: 100000 });
-  assert.equal(fable52Cost.known, false, "claude-fable-5-2 pricing must stay unknown instead of mis-matching legacy fable-5");
+  assert.equal(fable52Cost.known, true);
   assert.equal(fable52Cost.label, "Claude Fable 5.2");
-  assert.equal(fable52Cost.usd, 0);
+  assert.equal(fable52Cost.usd, 12);
+  const opus56Cost = estimateCost("claude", "claude-opus-5-6", { inputTokens: 1000000, cacheReadInputTokens: 10000000, outputTokens: 100000 });
+  assert.equal(opus56Cost.label, "Claude Opus 5.6", "claude-opus-5-6 must not fall through to the dearer Opus 5 row");
+  assert.equal(opus56Cost.usd, 8);
+  assert.equal(estimateCost("claude", "claude-sonnet-5-6", { inputTokens: 1000000, outputTokens: 100000 }).label, "Claude Sonnet 5.6");
   const gpt62SolCost = estimateCost("codex", "gpt-6.2-sol", { inputTokens: 1000000, outputTokens: 100000 });
-  assert.equal(gpt62SolCost.known, false);
+  assert.equal(gpt62SolCost.known, true);
   assert.equal(gpt62SolCost.label, "GPT-6.2 Sol");
+  assert.equal(gpt62SolCost.pricingTier, "long");
+  assert.equal(gpt62SolCost.usd, 5.5);
   const gpt62AstraCost = estimateCost("codex", "gpt-6.2-astra", { inputTokens: 1000000, outputTokens: 100000 });
-  assert.equal(gpt62AstraCost.known, false);
+  assert.equal(gpt62AstraCost.usd, 22);
+  const gpt63AstraCost = estimateCost("codex", "gpt-6.3-astra", { inputTokens: 200000, cachedInputTokens: 150000, cacheCreationInputTokens: 40000, outputTokens: 1000 });
+  assert.equal(gpt63AstraCost.label, "GPT-6.3 Astra");
+  assert(Math.abs(gpt63AstraCost.usd - (10000 * 8 + 40000 * 10 + 150000 * 0.4 + 1000 * 40) / 1e6) < 1e-9, "cache writes sit inside Codex input and cost more");
   const neonCost = estimateCost("agy", "gemini-4-neon-xhigh", agyTokens);
-  assert.equal(neonCost.known, false);
   assert.equal(neonCost.label, "Gemini 4 Neon");
-  for (const [prov, id] of [
-    ["claude", "claude-fable-5-2"],
-    ["codex", "gpt-6.2-sol"],
-    ["codex", "gpt-6.2-astra"],
-    ["agy", "gemini-4-neon"],
-    ["agy", "gemini-4-carbon"],
-    ["agy", "gemini-4-argon"],
-    ["agy", "gemini-4-hydrogen"],
-    ["agy", "gemini-3.8-flash"],
+  assert(Math.abs(neonCost.usd - (1000 * 3 + 9000 * 0.15 + 250 * 15) / 1e6) < 1e-9, "AGY cache reads are priced apart from input");
+  assert.equal(estimateCost("agy", "gemini-4-argon", agyTokens).known, false);
+  for (const [prov, id, priced] of [
+    ["claude", "claude-opus-5-6", true],
+    ["claude", "claude-fable-5-2", true],
+    ["codex", "gpt-6.3-astra", true],
+    ["codex", "gpt-6.2-sol", true],
+    ["codex", "gpt-6.2-astra", true],
+    ["agy", "gemini-4-neon", true],
+    ["agy", "gemini-4-carbon", true],
+    ["agy", "gemini-4-hydrogen", true],
+    ["agy", "gemini-4-argon", false],
+    ["agy", "gemini-3.8-flash", false],
   ]) {
     const entry = summary.modelCatalog.find((m) => m.provider === prov && m.id === id);
     assert(entry, `expected ${prov}:${id} in modelCatalog`);
-    assert.equal(entry.pricingKnown, false, `${prov}:${id} must have pricingKnown: false`);
+    assert.equal(entry.pricingKnown, priced, `${prov}:${id} pricingKnown`);
   }
 
   // Claude effort/speed + Codex /fast (thread_settings_applied) + AGY /swarm fixture
@@ -718,7 +730,7 @@ async function run() {
   assert.equal(speedClaude.events[0].reasoningEffort, "high");
   assert.equal(speedClaude.events[0].serviceTier, "fast");
   assert.equal(speedClaude.events[0].tokens.reasoningOutputTokens, 60);
-  assert.equal(speedClaude.events[0].costKnown, false, "claude-fable-5-2 must stay unpriced");
+  assert.equal(speedClaude.events[0].costKnown, true);
 
   assert.equal(speedCodex.events[0].model, "gpt-6.2-sol");
   assert.equal(speedCodex.events[0].serviceTier, "fast", "Codex thread_settings_applied service_tier=priority maps to fast");

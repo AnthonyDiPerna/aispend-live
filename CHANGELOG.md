@@ -3,6 +3,36 @@
 Dates below identify releases, not reconstructed commit dates. Existing Git
 history is preserved. Annotated tags explain the older 0.4 and 0.5 changes.
 
+## 0.9.0 (not released yet)
+
+- **`npm run watch`: a quiet watchdog (`tools/harness-watch.js`)**. It reads the logs that Claude Code and Codex already
+  write and lists what cost time or tokens again and again: scripts and waiting loops that hold a session up, wide searches,
+  wrong paths, programs that are not installed, very long conversations, oversized output, repeated permission questions.
+  Each point comes with one change, usually a line for the agents' instructions.
+  - It changes nothing by itself. `--apply <id>` writes the line or setting and keeps a copy of the old file, `--undo <id>`
+    takes it back, `--dismiss <id>` ends the subject.
+  - After a change it compares the days before and after, per hour of work.
+  - `--live` stays open and speaks up only when a session waits for an answer, one command runs for over 20 minutes,
+    several commands in a row fail, or the disk is nearly full. At most three messages an hour.
+  - It uses no hooks, no controller, no model calls and no network. Between runs it keeps numbers per day and the names of
+    programs that were not found, but no prompts, commands or paths.
+- **Native hooks no longer stop the work when the controller is not running.** This applies to hooks installed from now on.
+  `--strict` brings the old behaviour back. Hooks that are already installed stay strict until they are installed again.
+- **Fixed**: the test of the Pi watchdog wrote its made-up alerts into the real alert file.
+
+## 0.8.1 — 2026-12-24
+
+- **`npm run month`: what a month of AI coding bought (`tools/month-report.js`)**: joins the usage logs with the prompt
+  histories that Claude Code, Codex and Antigravity keep on disk and with the commits in the repositories those prompts were
+  typed in. Shows prompts typed, agent turns per prompt, tokens per turn for each tool, API list price and commits, in total and
+  by week. Prompt text
+  is only counted and is never printed or saved. `--days`, `--json` and `--repo <folder>` are available.
+- **Prices for the current models**, read from the vendors' own pricing pages on 2026-12-24: GPT-6.3 Astra, GPT-6.2 Astra,
+  GPT-6.2 Sol, Claude Fable 5.2, Claude Opus 5.6, Claude Sonnet 5.6, and Gemini 4 Neon, Carbon and Hydrogen. Before this,
+  usage on most of them was shown without a cost.
+- **Fixed**: Claude Opus 5.6 was priced as Claude Opus 5, which is dearer. Codex cache writes on the newer models are now
+  charged at their own rate, and the frontier model share counts the newer Astra, Sol, Fable and Carbon models.
+
 ## 0.8.0 — 2026-11-30
 
 - **Zero-Command Autopilot & Self-Starting Native Pi Package (`npm run go`, `npm run go:native`, `aispend-pi-guard@0.8.0`)**:

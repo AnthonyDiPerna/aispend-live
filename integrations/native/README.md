@@ -18,6 +18,11 @@ enable/review/trust the installed hooks. Codex explicitly requires trust before
 non-managed hooks execute. To inspect configuration without writing a file,
 use `node tools/guard-hooks.js config codex` (or `claude`, `agy`).
 
+When the controller is not running, the hooks let the work go on. Add `--strict` to
+the install command if a session should stop in that case, for example because a
+budget must not be exceeded unattended. Hooks installed before 0.9 are strict; install
+them again to change that.
+
 The controller's **Protection in each harness** section shows the latest adapter
 event. A recent event proves contact; it does not prove every hook remains enabled.
 These adapters have offline contract and HTTP tests. Pi additionally has real
@@ -34,7 +39,7 @@ depending on them for unattended work.
 Native adapters retain the native model and billing settings. They do not enforce
 API dollar caps or infer whether a CLI login bills a subscription versus API.
 Use Pi Guard for that control. Missing/stale quota readings block supported
-boundaries. Hook timeout/disabled-hook behavior still belongs to the native client.
+boundaries while the controller is running. Hook timeout/disabled-hook behavior still belongs to the native client.
 
 Automatic repair denies the repeated tool with one concise instruction to change
 approach. It never starts another agent, opens a new session, increases a spending

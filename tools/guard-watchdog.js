@@ -243,4 +243,4 @@ if(require.main===module){
   if(o.once)w.tick().then(r=>{console.log(JSON.stringify({findings:r.findings.map(f=>f.code),acted:r.acted,controllerError:r.controllerError,session:r.session&&{lastKind:r.session.lastKind,turnOpen:r.session.turnOpen,lastAt:r.session.lastAt&&new Date(r.session.lastAt).toISOString()}},null,1));process.exit(0);});
   else w.start();
 }
-module.exports={createWatchdog,classify,summarizeSession,newestSession,readTail,sessionCwd,parseArgs,DEFAULTS};
+module.exports={defaultActions,createWatchdog,classify,summarizeSession,newestSession,readTail,sessionCwd,parseArgs,DEFAULTS};

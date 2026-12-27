@@ -57,6 +57,10 @@ $guardFiles += @(
   'usage-collectors.js',
   'usage-collectors-test.js',
   'usage-insights.js',
+  'month-report.js',
+  'month-report-test.js',
+  'harness-watch.js',
+  'harness-watch-test.js',
   'package-guard-preview.ps1'
 ) | ForEach-Object { 'tools/' + $_ }
 $guardFiles += @(

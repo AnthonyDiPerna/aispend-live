@@ -1,8 +1,8 @@
 {
   "name": "aispend-live",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "private": false,
-  "description": "Local multi-subscription AI Autopilot, usage dashboard, role router, token waste audit, and Pi package for Claude, Codex, Antigravity, and custom subscriptions.",
+  "description": "A quiet local watchdog for AI coding agents: finds what costs time and tokens in the logs of Claude Code and Codex and proposes the one change that helps. Also a usage dashboard, limits check and optional Autopilot for several subscriptions.",
   "main": "tools/ai-spend-dashboard-server.js",
   "engines": {
     "node": ">=22.5.0"
@@ -12,6 +12,7 @@
     "pi-guard": "./tools/guard-go.js"
   },
   "scripts": {
+    "watch": "node tools/harness-watch.js",
     "go": "node tools/guard-go.js",
     "go:native": "node tools/guard-go.js --native",
     "pi:setup": "node tools/guard-go.js --setup",
@@ -28,10 +29,11 @@
     "dashboard": "node tools/ai-spend-dashboard-server.js",
     "summary": "node tools/ai-spend-dashboard-server.js --summary",
     "demo:export": "node tools/export-public-demo.js",
+    "month": "node tools/month-report.js",
     "history:export": "node tools/export-history.js",
     "test:public-demo": "node tools/public-demo-test.js",
     "test:history": "node tools/export-history-test.js",
-    "test": "node tools/ai-spend-dashboard-test.js && node tools/export-history-test.js",
+    "test": "node tools/ai-spend-dashboard-test.js && node tools/export-history-test.js && node tools/month-report-test.js && node tools/harness-watch-test.js",
     "test:pi": "node tools/usage-guard-pi-test.js",
     "guard:export": "node tools/export-guard-demo.js",
     "guard:snapshot": "node tools/export-guard-snapshot.js",
@@ -46,6 +48,7 @@
     "codex",
     "antigravity",
     "agy",
+    "watchdog",
     "optimizer",
     "tokens",
     "dashboard"

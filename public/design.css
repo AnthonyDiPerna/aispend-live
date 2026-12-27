@@ -194,6 +194,25 @@ h3 {
 .copy-btn.copied { border-color: var(--mint); background: var(--mint); color: #07090c; }
 .note { color: var(--dim); font-size: 12.5px; line-height: 1.55; margin: 0; }
 
+/* Watchdog */
+.watch-section { padding: 40px 0 52px; }
+.watch-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 32px; align-items: start; }
+.watch-grid .cli-explorer { margin: 0; }
+.watch-grid .cli-screen { max-height: none; }
+.cli-screen.watch-example { white-space: normal; }
+.watch-example p { margin: 0 0 2px; }
+.watch-example > p { margin-bottom: 4px; }
+.watch-example > div { margin: 0 0 18px; padding-left: 22px; }
+.watch-example > p:first-child { margin-bottom: 18px; }
+.watch-example .t-mint, .watch-points code { white-space: nowrap; }
+.hero h1, .hero .lead { text-wrap: balance; }
+.watch-points { display: grid; gap: 22px; }
+.watch-points p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.55; }
+.watch-points code { color: var(--ink); font-size: 0.92em; }
+.walkthrough-head { padding-top: 44px; border-top: 1px solid var(--line); max-width: none; }
+.walkthrough-head p { max-width: 680px; }
+@media (max-width: 820px) { .watch-grid { grid-template-columns: minmax(0, 1fr); gap: 26px; } }
+
 /* Main Front-and-Center Live Typing Walkthrough */
 .walkthrough-section {
   padding-bottom: 52px;

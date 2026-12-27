@@ -342,7 +342,7 @@ async function run() {
   assert.equal(agyLedger.rows[0].outputTokens, 200);
   assert.equal(agyLedger.rows[0].totalTokens, 5200);
   assert.equal(agyLedger.rows[0].subagentTokens, 5200);
-  assert.strictEqual(agyLedger.rows[0].estimatedUsd, null);
+  assert(Math.abs(agyLedger.rows[0].estimatedUsd - (500 * 3 + 4500 * 0.15 + 200 * 15) / 1e6) < 1e-6);
   assert.deepEqual(agyLedger.rows[0].effortTokens, { xhigh: 5200 });
   assert(!JSON.stringify(agyLedger).includes("SECRET_AGY_HISTORY_PROMPT"));
   assert(!JSON.stringify(agyLedger).includes(agyWorker));

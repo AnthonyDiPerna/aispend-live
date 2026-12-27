@@ -23,7 +23,20 @@ const OPENAI_LONG_CONTEXT_THRESHOLD = 272000;
 const LIMIT_WARNING_USED_PERCENT = 80;
 const LIMIT_WARNING_PROJECTED_PERCENT = 90;
 
+// Claude, OpenAI and Gemini rates below were read from the vendors' own pricing pages on 2026-12-24.
 const CLAUDE_PRICING = [
+  {
+    match: /opus-?5[.-]6/i,
+    id: "claude-opus-5-6",
+    label: "Claude Opus 5.6",
+    input: 4,
+    cacheWrite5m: 5,
+    cacheWrite1h: 8,
+    cacheRead: 0.2,
+    output: 20,
+    contextWindow: 1000000,
+    role: "Current Opus for most agentic coding work",
+  },
   {
     match: /opus-?5[.-]5/i,
     id: "claude-opus-5-5",
@@ -64,14 +77,13 @@ const CLAUDE_PRICING = [
     match: /fable-?5[.-]2/i,
     id: "claude-fable-5-2",
     label: "Claude Fable 5.2",
-    input: null,
-    cacheWrite5m: null,
-    cacheWrite1h: null,
-    cacheRead: null,
-    output: null,
-    pricingKnown: false,
+    input: 8,
+    cacheWrite5m: 10,
+    cacheWrite1h: 16,
+    cacheRead: 0.2,
+    output: 40,
     contextWindow: 1000000,
-    role: "Latest Fable tier for demanding reasoning and long-horizon agentic work (API pricing unverified)",
+    role: "Latest Fable tier for demanding reasoning and long-horizon agentic work",
   },
   {
     match: /fable-?5[.-]1/i,
@@ -96,6 +108,18 @@ const CLAUDE_PRICING = [
     output: 50,
     contextWindow: 1000000,
     role: "Previous Fable tier",
+  },
+  {
+    match: /sonnet-?5[.-]6/i,
+    id: "claude-sonnet-5-6",
+    label: "Claude Sonnet 5.6",
+    input: 2,
+    cacheWrite5m: 2.5,
+    cacheWrite1h: 4,
+    cacheRead: 0.1,
+    output: 10,
+    contextWindow: 1000000,
+    role: "Lower-cost everyday coding model",
   },
   {
     match: /sonnet-?5[.-]5/i,
@@ -191,28 +215,52 @@ const CLAUDE_PRICING = [
 
 const OPENAI_PRICING = [
   {
+    match: /^gpt-6\.3-astra/i,
+    id: "gpt-6.3-astra",
+    label: "GPT-6.3 Astra",
+    input: 8,
+    cachedInput: 0.4,
+    cacheWrite: 10,
+    output: 40,
+    longContextInput: 16,
+    longContextCachedInput: 0.8,
+    longContextCacheWrite: 20,
+    longContextOutput: 60,
+    contextWindow: 1050000,
+    efforts: ["low", "medium", "high", "xhigh", "max"],
+    role: "Latest Astra tier for demanding reasoning and coding",
+  },
+  {
     match: /^gpt-6\.2-astra/i,
     id: "gpt-6.2-astra",
     label: "GPT-6.2 Astra",
-    input: null,
-    cachedInput: null,
-    output: null,
-    pricingKnown: false,
+    input: 8,
+    cachedInput: 0.4,
+    cacheWrite: 10,
+    output: 40,
+    longContextInput: 16,
+    longContextCachedInput: 0.8,
+    longContextCacheWrite: 20,
+    longContextOutput: 60,
     contextWindow: 1050000,
     efforts: ["low", "medium", "high", "xhigh", "max"],
-    role: "Latest Astra tier for demanding reasoning and coding (API pricing unverified)",
+    role: "Previous Astra tier for demanding reasoning and coding",
   },
   {
     match: /^gpt-6\.2-sol/i,
     id: "gpt-6.2-sol",
     label: "GPT-6.2 Sol",
-    input: null,
-    cachedInput: null,
-    output: null,
-    pricingKnown: false,
+    input: 2,
+    cachedInput: 0.1,
+    cacheWrite: 2.5,
+    output: 10,
+    longContextInput: 4,
+    longContextCachedInput: 0.2,
+    longContextCacheWrite: 5,
+    longContextOutput: 15,
     contextWindow: 1050000,
     efforts: ["low", "medium", "high", "xhigh", "max"],
-    role: "Latest Sol tier with fast and ultrafast speed tiers (API pricing unverified)",
+    role: "Latest Sol tier with fast and ultrafast speed tiers",
   },
   {
     match: /^gpt-6-astra/i,
@@ -458,7 +506,9 @@ const AGY_PRICING = [
     label: "Gemini 4 Neon",
     contextWindow: 1000000,
     efforts: ["low", "medium", "high", "xhigh"],
-    pricingKnown: false,
+    input: 3,
+    cacheRead: 0.15,
+    output: 15,
     role: "Antigravity flagship Gemini 4 model for deep reasoning and /swarm orchestration",
   },
   {
@@ -467,7 +517,9 @@ const AGY_PRICING = [
     label: "Gemini 4 Carbon",
     contextWindow: 1000000,
     efforts: ["low", "medium", "high", "xhigh"],
-    pricingKnown: false,
+    input: 4,
+    cacheRead: 0.2,
+    output: 20,
     role: "Antigravity balanced Gemini 4 coding and implementation model",
   },
   {
@@ -485,7 +537,9 @@ const AGY_PRICING = [
     label: "Gemini 4 Hydrogen",
     contextWindow: 1000000,
     efforts: ["low", "medium", "high", "xhigh"],
-    pricingKnown: false,
+    input: 1.5,
+    cacheRead: 0.075,
+    output: 7.5,
     role: "Antigravity fast Gemini 4 tiered execution model",
   },
   {
@@ -552,10 +606,10 @@ function buildModelCatalog(observedModels) {
     provider: "agy",
     id: item.id,
     label: item.label,
-    inputPer1M: null,
-    cachedInputPer1M: null,
+    inputPer1M: item.input == null ? null : item.input,
+    cachedInputPer1M: item.cacheRead == null ? null : item.cacheRead,
     cacheWrite5mPer1M: null,
-    outputPer1M: null,
+    outputPer1M: item.output == null ? null : item.output,
     longContextThreshold: 0,
     longContextInputPer1M: null,
     longContextCachedInputPer1M: null,
@@ -566,7 +620,7 @@ function buildModelCatalog(observedModels) {
     contextWindow: item.contextWindow || 1000000,
     efforts: item.efforts || [],
     estimated: false,
-    pricingKnown: false,
+    pricingKnown: item.input != null && item.output != null,
     role: item.role || "",
   }));
   const rows = [...claudeRows, ...codexRows, ...agyRows];
@@ -584,10 +638,10 @@ function buildModelCatalog(observedModels) {
       provider,
       id,
       label: agyMatch ? `${agyMatch.label} (${id})` : id,
-      inputPer1M: null,
-      cachedInputPer1M: null,
+      inputPer1M: agyMatch && agyMatch.input != null ? agyMatch.input : null,
+      cachedInputPer1M: agyMatch && agyMatch.cacheRead != null ? agyMatch.cacheRead : null,
       cacheWrite5mPer1M: null,
-      outputPer1M: null,
+      outputPer1M: agyMatch && agyMatch.output != null ? agyMatch.output : null,
       longContextThreshold: 0,
       longContextInputPer1M: null,
       longContextCachedInputPer1M: null,
@@ -598,7 +652,7 @@ function buildModelCatalog(observedModels) {
       contextWindow: agyMatch ? (agyMatch.contextWindow || 1000000) : 0,
       efforts: agyMatch ? (agyMatch.efforts || []) : [],
       estimated: false,
-      pricingKnown: false,
+      pricingKnown: Boolean(agyMatch && agyMatch.input != null && agyMatch.output != null),
       role: agyMatch
         ? agyMatch.role
         : "Observed in local usage; pricing is not configured for this model ID.",
@@ -990,8 +1044,12 @@ function estimateCost(provider, model, tokens) {
     const inputRate = isLongContext ? pricing.longContextInput : pricing.input;
     const cachedInputRate = isLongContext ? pricing.longContextCachedInput : pricing.cachedInput;
     const outputRate = isLongContext ? pricing.longContextOutput : pricing.output;
+    // Codex counts cache writes inside inputTokens. Newer models bill them above the plain input rate.
+    const writes = pricing.cacheWrite == null ? 0 : Math.min(uncached, numberValue(tokens.cacheCreationInputTokens));
+    const writeRate = isLongContext && pricing.longContextCacheWrite != null ? pricing.longContextCacheWrite : pricing.cacheWrite;
     const usd = (
-      uncached * inputRate
+      (uncached - writes) * inputRate
+      + (writes ? writes * writeRate : 0)
       + cached * cachedInputRate
       + numberValue(tokens.outputTokens) * outputRate
     ) / 1000000;
@@ -1006,7 +1064,16 @@ function estimateCost(provider, model, tokens) {
 
   if (provider === "agy") {
     const pricing = findAgyPricing(model);
-    return { usd: 0, known: false, label: pricing ? pricing.label : "Antigravity model" };
+    if (!pricing || pricing.input == null || pricing.output == null) {
+      return { usd: 0, known: false, label: pricing ? pricing.label : "Antigravity model" };
+    }
+    // Antigravity reports cache reads apart from input. Google does not charge for cache writes until 2027-01-12.
+    const usd = (
+      (numberValue(tokens.inputTokens) + numberValue(tokens.cacheCreationInputTokens)) * pricing.input
+      + numberValue(tokens.cacheReadInputTokens) * pricing.cacheRead
+      + numberValue(tokens.outputTokens) * pricing.output
+    ) / 1000000;
+    return { usd, known: true, label: pricing.label, estimated: false, pricingTier: "standard" };
   }
 
   return { usd: 0, known: false, label: "Unknown provider" };
@@ -3760,7 +3827,7 @@ function sumModelTokens(modelTotals, pattern) {
 
 function buildPromptGuidance(summary) {
   const totalTokens = numberValue(summary.totals.totalTokens);
-  const frontierTokens = sumModelTokens(summary.modelTotals, /^(gpt-6-astra|gpt-6\.1-sol|claude-(fable-5-1|opus-5))/i);
+  const frontierTokens = sumModelTokens(summary.modelTotals, /^(gpt-6(\.\d+)?-astra|gpt-6\.[12]-sol|claude-(fable|opus)-5|gemini-4-carbon)/i);
   const frontierShare = totalTokens > 0 ? frontierTokens / totalTokens : 0;
   const subagentStats = summary.subagentStats || {};
   const subagentShare = numberValue(subagentStats.subagentShare);
@@ -4080,7 +4147,7 @@ function buildRecommendations(summary) {
   const weeklyPace = summary.weeklyPace || {};
   const fiveHourPace = summary.budgetPace && summary.budgetPace.fiveHour ? summary.budgetPace.fiveHour : {};
   const topFiveHourSession = summary.budgetSessions && summary.budgetSessions.fiveHour ? summary.budgetSessions.fiveHour[0] : null;
-  const frontierTokens = sumModelTokens(summary.modelTotals, /^(gpt-6-astra|gpt-6\.1-sol|claude-(fable-5-1|opus-5))/i);
+  const frontierTokens = sumModelTokens(summary.modelTotals, /^(gpt-6(\.\d+)?-astra|gpt-6\.[12]-sol|claude-(fable|opus)-5|gemini-4-carbon)/i);
   const frontierShare = summary.totals.totalTokens > 0 ? frontierTokens / summary.totals.totalTokens : 0;
   const subagentStats = summary.subagentStats || {};
   const recentCutoffMs = Date.now() - 2 * MS_PER_HOUR;

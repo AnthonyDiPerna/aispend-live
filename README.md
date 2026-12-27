@@ -1,12 +1,58 @@
 # AI Spend Live
 
-**Release 0.8.0** turns your AI coding subscriptions into a **zero-command, local multi-provider Autopilot** across **Claude**, **Codex**, **Antigravity (AGY)**, **Pi (`aispend-pi-guard`)**, and **optional custom tools** (Cursor, GitHub Copilot, Windsurf, Gemini CLI, OpenCode, or any custom plan) — with **automatic Orchestrator / Implementor / Verifier role routing**, a **self-starting native Pi package**, **staggered reset balancing**, and an **empirical 24h-vs-7d Token Efficiency & Leak Scorecard** that proves your workflow is getting leaner with real local data.
+AI Spend Live is a quiet watchdog for AI coding agents. It reads the logs that Claude Code and Codex already keep on your
+computer, finds what costs time and tokens again and again, and proposes the one change that helps. It runs beside your agents
+and never holds them up.
 
-No mode-picking, no cloud accounts, no proxies, and zero prompt text ever leaves your machine.
+It needs Node 22.5 or newer and nothing else. No accounts, no proxy, and no prompt text leaves your computer.
+
+## The watchdog
+
+```bash
+npm run watch                       # the three things most worth changing, from the last 7 days
+npm run watch -- --all              # everything it found
+npm run watch -- --apply waiting    # make the proposed change; --undo waiting takes it back
+npm run watch -- --did waiting      # you made the change yourself
+npm run watch -- --dismiss waiting  # do not mention this again
+npm run watch -- --live             # stay open, speak up only when a session needs you
+```
+
+The first run reads a week of logs, which takes about a minute for several gigabytes. Later runs read only what is new.
+
+What it looks for:
+
+| It finds | It proposes |
+| --- | --- |
+| Scripts, builds and tests that hold a session up | Run them in the background, split into independent parts |
+| Waiting with `sleep` or a polling loop | Start the work in the background and go on |
+| Searches through whole disks or build folders | Search in the smallest folder that can hold the answer |
+| Calls to programs that are not installed | A line that names them, and what to use instead |
+| Guessed file paths | Absolute paths, and a look into the folder first |
+| Python failing on special characters | The setting `PYTHONUTF8=1` |
+| Output of more than 30,000 characters | Write it to a file and show the lines that matter |
+| Turns that read more than 200,000 tokens of old conversation | A new session for a new topic |
+| Questions and permission requests that wait for you | `--live`, or a list of commands to allow for good |
+
+`--apply` writes one line into `~/.claude/CLAUDE.md` and Codex's `AGENTS.md`, or one setting into Claude Code's
+`settings.json`. It keeps a copy of the old file. Nothing is written unless you type `--apply`. After a change, the report shows
+whether it helped: the days before and after, per hour of work.
+
+How it counts: when an agent sends several commands at once, every stretch of time is given to one of them only. Hours of
+sessions that ran side by side are added up. Time spent in a script is not always lost, because sometimes there is nothing else
+to do meanwhile.
+
+It keeps numbers per day in `~/.aispend-live/watch`, and the names of programs that were not found. Prompts, commands and paths
+are not kept. Antigravity's conversations are not read by the watchdog.
+
+## Do I still need the Autopilot?
+
+Probably not, if you work with one tool. Claude Code and Codex now start their own helpers, and Claude Code sessions can write
+to each other. Autopilot and Guard are still here for one case: several subscriptions whose limits you want to use up evenly.
+They are optional, and the watchdog does not need them.
 
 ---
 
-## Quick Start: Zero Dependencies — Unzip & Run
+## Several subscriptions: limits check and Autopilot
 
 Requires Node 22+ (`>=22.5.0`). Root `package.json` has **zero external npm dependencies**, so every CLI check and local dashboard runs immediately:
 
@@ -68,6 +114,9 @@ See the [release history](CHANGELOG.md), [Pi package & setup guide](integrations
 ## All Scripts
 
 ```powershell
+# Quiet watchdog
+npm run watch                  # What costs time and tokens, and the one change that helps (-- --all, --days 14, --live)
+
 # Zero-command Autopilot & launchers
 npm run go                     # Start/sync controller (Autopilot ON) & open guarded Pi in cwd
 npm run go:native              # Start/sync controller & spawn winning native CLI (pass -- --hooks to add repo hooks)
@@ -92,11 +141,12 @@ npm run guard:demo             # Synthetic Guard playground at http://127.0.0.1:
 npm run demo:export            # Sanitized public/demo-data.json (-- --days 30)
 npm run guard:snapshot         # Sanitized public/guard-snapshot.json (-- --live)
 npm run guard:export           # Rebuild static public/guard.html playground
+npm run month                  # What the month bought: prompts, turns per prompt, tokens, API price, commits
 npm run history:export -- --out <ledger.json>
 npm run site:preview           # Preview public/ at http://127.0.0.1:9023/
 
 # Automated test suites (100% offline, zero paid model calls)
-npm test                       # Dashboard & merging history ledger tests
+npm test                       # Dashboard, history ledger, month report & watchdog tests
 npm run test:guard             # Guard, collectors, optimizer, autopilot, role router, waste & launcher tests
 npm run test:optimizer         # Standalone multi-subscription optimizer & plain-English copy tests
 npm run test:public-demo       # Public demo breakdown, efficiency scorecard & strict zero-PII tests

@@ -38,6 +38,10 @@ async function main(){
     assert(!JSON.stringify(payload).includes('PRIVATE'));assert(!JSON.stringify(payload).includes('SECRET'));assert(!JSON.stringify(payload).includes('private-session'));
     const denied=await run(harness,'PreToolUse',wire,async()=>{throw Error('offline');});
     assert.equal(harness==='agy'?denied.decision:denied.hookSpecificOutput.permissionDecision,'deny');
+    assert.deepEqual(await run(harness,'PreToolUse',wire,async()=>{throw Error('offline');},{open:true}),{},harness+' goes on without a controller');
+    const paused=await run(harness,'PreToolUse',wire,async()=>({ok:true,json:async()=>({action:'pause',reason:'limit'})}),{open:true});
+    assert.equal(harness==='agy'?paused.decision:paused.hookSpecificOutput.permissionDecision,'deny',harness+' still obeys a controller that answers');
+    assert(JSON.stringify(config(harness)).includes('--open'));assert(!/--open/.test(JSON.stringify(config(harness,undefined,{strict:true}))));
   }
   assert.deepEqual(output('codex','PreModelRequest',{action:'pause'}),{},'diagnostic hooks never claim to stop a model');
   assert.equal(output('agy','PreInvocation',{action:'pause'}).terminationBehavior,'terminate');

@@ -41,9 +41,10 @@ const work=(at,stop='stop')=>({type:'message',timestamp:iso(at),message:{role:'a
   await post('/api/policy',{usageMode:'max',providerOrder:['agy','codex','claude']});
 
   const sessions=fs.mkdtempSync(path.join(os.tmpdir(),'guard-wd-sessions-'));
+  const alerts=path.join(sessions,'alerts.txt'); // not the real one, and not taken for a session
   const calls=[];const stub=name=>async(...a)=>{calls.push([name,...a]);return {};};
   const lines=[];
-  const make=(extra={})=>createWatchdog({url,sessions,toast:false,cooldownMs:1000,log:l=>lines.push(l),
+  const make=(extra={})=>createWatchdog({url,sessions,alerts,toast:false,cooldownMs:1000,log:l=>lines.push(l),
     actions:{observe:o=>post('/api/observations',{observations:[o]}),sync:stub('sync'),restart:stub('restart'),reorder:stub('reorder'),relaunch:stub('relaunch'),piRunning:async()=>extra.piRunning??true,triage:async facts=>{calls.push(['triage',facts]);return {verdict:extra.verdict||'needs-human',why:'test'};}}});
 
   // 1. Quota wall as a reply, written minutes ago: the window is marked exhausted and the next route leaves Argon.
@@ -79,7 +80,7 @@ const work=(at,stop='stop')=>({type:'message',timestamp:iso(at),message:{role:'a
   const reorder=calls.find(c=>c[0]==='reorder');assert.ok(reorder);assert.equal(reorder[1][reorder[1].length-1],'codex','the silent provider goes last');
 
   // 4. Controller down: restart, nothing else.
-  const down=createWatchdog({url:'http://127.0.0.1:9',sessions,toast:false,log:()=>{},actions:{restart:stub('restart'),piRunning:async()=>true}});
+  const down=createWatchdog({url:'http://127.0.0.1:9',sessions,alerts,toast:false,log:()=>{},actions:{restart:stub('restart'),piRunning:async()=>true}});
   calls.length=0;r=await down.tick();
   assert.deepEqual(r.findings.map(f=>f.code),['controller-down']);assert.ok(calls.some(c=>c[0]==='restart'));
 

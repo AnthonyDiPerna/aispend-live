@@ -1,312 +1,336 @@
 {
   "schema": "ai-spend-live-public-demo/v1",
-  "releaseVersion": "0.8.0",
-  "generatedOn": "2026-11-30",
+  "releaseVersion": "0.8.1",
+  "generatedOn": "2026-12-24",
   "period": "Recent 30-day example",
   "privacy": "Aggregate example only: no prompts, titles, paths, session IDs, environment values, or credentials.",
   "coverageNote": "This example reflects supported local sources only; it is not an all-cloud or all-chat tracker.",
   "coverage": [
     {
       "source": "Claude JSONL",
-      "files": 549,
-      "events": 28495,
-      "sessions": 534
+      "files": 680,
+      "events": 52466,
+      "sessions": 661
     },
     {
       "source": "Codex JSONL / state SQLite",
-      "files": 2231,
-      "events": 2231,
-      "sessions": 2231
+      "files": 857,
+      "events": 59823,
+      "sessions": 744
     },
     {
       "source": "Antigravity JSONL / SQLite",
-      "files": 46,
-      "events": 2173,
-      "sessions": 46
+      "files": 246,
+      "events": 16337,
+      "sessions": 235
     }
   ],
   "efficiency": {
-    "efficiencyScore": 60,
-    "proofHeadline": "24h vs 7d baseline: 170,556 tok/turn (4.5% leaner than 7d avg 178,610) · preventable waste 30.5% (-4.9 pts)",
+    "efficiencyScore": 40,
+    "proofHeadline": "24h vs 7d baseline: 183,543 tok/turn (6.8% heavier than 7d avg 171,871) · preventable waste 47.7% (+5 pts)",
     "baselineReady": true,
-    "tokensPerTurn24h": 170556,
-    "tokensPerTurn7d": 178610,
-    "tokensPerTurnDeltaPct": -4.5,
-    "preventableWastePct": 30.5,
-    "wasteDeltaPts": -4.9,
-    "workhorseSharePct": 10.8,
-    "frontierSharePct": 89.2,
+    "tokensPerTurn24h": 183543,
+    "tokensPerTurn7d": 171871,
+    "tokensPerTurnDeltaPct": 6.8,
+    "preventableWastePct": 47.7,
+    "wasteDeltaPts": 5,
+    "workhorseSharePct": 14,
+    "frontierSharePct": 84.6,
     "topLeaks": [
       {
         "id": "context-gravity",
         "severity": "high",
         "provider": "claude",
-        "title": "Context gravity in 164 long sessions",
+        "title": "Context gravity in 66 long sessions",
         "fixCommand": "/clear"
+      },
+      {
+        "id": "codex-272k-cliff",
+        "severity": "high",
+        "provider": "codex",
+        "title": "Codex crossed the 272k 2x input cliff (4 turns)",
+        "fixCommand": "/new"
       },
       {
         "id": "effort-speed-mismatch",
         "severity": "medium",
         "provider": "claude",
-        "title": "Overpowered speed/effort on 852 small routine turns",
+        "title": "Overpowered speed/effort on 9761 small routine turns",
         "fixCommand": "/effort medium"
       },
       {
         "id": "frontier-overuse",
         "severity": "low",
         "provider": "claude",
-        "title": "89% of 24h tokens ran on Frontier models instead of workhorses",
+        "title": "85% of 24h tokens ran on Frontier models instead of workhorses",
         "fixCommand": "npm run launch -- --role implementor"
       }
     ]
   },
   "totals": {
-    "tokens": 14369909333,
-    "turns": 32899,
-    "sessions": 2811,
-    "breakdownUnknownTokens": 9055168683,
-    "cacheReuse": 0.9776500341769967,
+    "tokens": 23656474609,
+    "turns": 128435,
+    "sessions": 1449,
+    "breakdownUnknownTokens": 136856,
+    "cacheReuse": 0.9751450298031651,
     "cacheReuseScope": "known token breakdown only",
-    "estimatedApiUsd": 1967.485057624992,
-    "inputTokens": 13805574,
-    "cachedInputTokens": 5170738529,
-    "cacheWriteTokens": 104402195,
-    "outputTokens": 25794352,
-    "estimatedInputUsd": 1505.4218981249903,
-    "estimatedOutputUsd": 462.06315950000004
+    "estimatedApiUsd": 10701.836015165,
+    "inputTokens": 347486812,
+    "cachedInputTokens": 22982811091,
+    "cacheWriteTokens": 238310241,
+    "outputTokens": 87729609,
+    "estimatedInputUsd": 8765.122488465016,
+    "estimatedOutputUsd": 1936.7135266999999
   },
   "models": [
+    {
+      "key": "codex:gpt-6.3-astra",
+      "provider": "codex",
+      "model": "gpt-6.3-astra",
+      "tokens": 7310667253,
+      "turns": 48779,
+      "share": 0.3090345190410869,
+      "inputTokens": 88932379,
+      "cachedInputTokens": 7210487878,
+      "outputTokens": 11110140,
+      "cacheWriteTokens": 0,
+      "unknownBreakdownTokens": 136856,
+      "estimatedInputUsd": 3597.6756996000177,
+      "estimatedOutputUsd": 444.4056,
+      "estimatedApiUsd": 4042.0812996000177,
+      "pricingKnown": true
+    },
     {
       "key": "claude:claude-opus-5-5",
       "provider": "claude",
       "model": "claude-opus-5-5",
-      "tokens": 4906101144,
-      "turns": 28128,
-      "share": 0.3414148990302471,
-      "inputTokens": 57616,
-      "cachedInputTokens": 4782008236,
-      "outputTokens": 22847219,
-      "cacheWriteTokens": 101188073,
+      "tokens": 7030786815,
+      "turns": 37796,
+      "share": 0.2972034900045998,
+      "inputTokens": 77390,
+      "cachedInputTokens": 6867536925,
+      "outputTokens": 30075814,
+      "cacheWriteTokens": 133096686,
       "unknownBreakdownTokens": 0,
-      "estimatedInputUsd": 1485.9561681999903,
-      "estimatedOutputUsd": 456.94438,
-      "estimatedApiUsd": 1942.9005481999902,
+      "estimatedInputUsd": 2065.4284070000003,
+      "estimatedOutputUsd": 601.51628,
+      "estimatedApiUsd": 2666.9446870000006,
       "pricingKnown": true
     },
     {
-      "key": "codex:gpt-5.6-luna",
-      "provider": "codex",
-      "model": "gpt-5.6-luna",
-      "tokens": 2835351210,
-      "turns": 91,
-      "share": 0.19731169795822678,
-      "inputTokens": 0,
-      "cachedInputTokens": 0,
-      "outputTokens": 0,
-      "cacheWriteTokens": 0,
-      "unknownBreakdownTokens": 2835351210,
-      "estimatedInputUsd": 0,
-      "estimatedOutputUsd": 0,
-      "estimatedApiUsd": 0,
+      "key": "claude:claude-opus-5-6",
+      "provider": "claude",
+      "model": "claude-opus-5-6",
+      "tokens": 2123494391,
+      "turns": 9049,
+      "share": 0.08976377191012756,
+      "inputTokens": 19630,
+      "cachedInputTokens": 2025114819,
+      "outputTokens": 16763609,
+      "cacheWriteTokens": 81596333,
+      "unknownBreakdownTokens": 0,
+      "estimatedInputUsd": 979.2484178000004,
+      "estimatedOutputUsd": 335.27218,
+      "estimatedApiUsd": 1314.5205978000004,
       "pricingKnown": true
     },
     {
-      "key": "codex:gpt-6.2-astra",
-      "provider": "codex",
-      "model": "gpt-6.2-astra",
-      "tokens": 1997999265,
-      "turns": 8,
-      "share": 0.13904049209354882,
-      "inputTokens": 0,
-      "cachedInputTokens": 0,
-      "outputTokens": 0,
+      "key": "agy:gemini-4-neon-xhigh",
+      "provider": "agy",
+      "model": "gemini-4-neon-xhigh",
+      "tokens": 1850784328,
+      "turns": 6735,
+      "share": 0.07823584699707865,
+      "inputTokens": 111841277,
+      "cachedInputTokens": 1728003093,
+      "outputTokens": 10939958,
       "cacheWriteTokens": 0,
-      "unknownBreakdownTokens": 1997999265,
-      "estimatedInputUsd": null,
-      "estimatedOutputUsd": null,
-      "estimatedApiUsd": null,
-      "pricingKnown": false
+      "unknownBreakdownTokens": 0,
+      "estimatedInputUsd": 594.7242949499986,
+      "estimatedOutputUsd": 164.09937,
+      "estimatedApiUsd": 758.8236649499986,
+      "pricingKnown": true
     },
     {
-      "key": "codex:codex-auto-review",
-      "provider": "codex",
-      "model": "codex-auto-review",
-      "tokens": 1056036903,
-      "turns": 2041,
-      "share": 0.07348946180021107,
-      "inputTokens": 0,
-      "cachedInputTokens": 0,
-      "outputTokens": 0,
-      "cacheWriteTokens": 0,
-      "unknownBreakdownTokens": 1056036903,
-      "estimatedInputUsd": 0,
-      "estimatedOutputUsd": 0,
-      "estimatedApiUsd": 0,
+      "key": "claude:claude-fable-5-2",
+      "provider": "claude",
+      "model": "claude-fable-5-2",
+      "tokens": 1133623376,
+      "turns": 5181,
+      "share": 0.04792021612420297,
+      "inputTokens": 10994,
+      "cachedInputTokens": 1109143095,
+      "outputTokens": 4926946,
+      "cacheWriteTokens": 19542341,
+      "unknownBreakdownTokens": 0,
+      "estimatedInputUsd": 479.64771899999766,
+      "estimatedOutputUsd": 197.07784,
+      "estimatedApiUsd": 676.7255589999977,
       "pricingKnown": true
     },
     {
       "key": "codex:gpt-6.2-sol",
       "provider": "codex",
       "model": "gpt-6.2-sol",
-      "tokens": 1041504719,
-      "turns": 25,
-      "share": 0.07247816912861241,
-      "inputTokens": 0,
-      "cachedInputTokens": 0,
-      "outputTokens": 0,
-      "cacheWriteTokens": 0,
-      "unknownBreakdownTokens": 1041504719,
-      "estimatedInputUsd": null,
-      "estimatedOutputUsd": null,
-      "estimatedApiUsd": null,
-      "pricingKnown": false
-    },
-    {
-      "key": "codex:gpt-6-luna",
-      "provider": "codex",
-      "model": "gpt-6-luna",
-      "tokens": 735047166,
-      "turns": 1,
-      "share": 0.051151830465067,
-      "inputTokens": 0,
-      "cachedInputTokens": 0,
-      "outputTokens": 0,
-      "cacheWriteTokens": 0,
-      "unknownBreakdownTokens": 735047166,
-      "estimatedInputUsd": 0,
-      "estimatedOutputUsd": 0,
-      "estimatedApiUsd": 0,
-      "pricingKnown": true
-    },
-    {
-      "key": "codex:gpt-6-astra",
-      "provider": "codex",
-      "model": "gpt-6-astra",
-      "tokens": 615503292,
-      "turns": 36,
-      "share": 0.042832788832321854,
-      "inputTokens": 0,
-      "cachedInputTokens": 0,
-      "outputTokens": 0,
-      "cacheWriteTokens": 0,
-      "unknownBreakdownTokens": 615503292,
-      "estimatedInputUsd": 0,
-      "estimatedOutputUsd": 0,
-      "estimatedApiUsd": 0,
-      "pricingKnown": true
-    },
-    {
-      "key": "codex:gpt-6.1-sol",
-      "provider": "codex",
-      "model": "gpt-6.1-sol",
-      "tokens": 558431672,
-      "turns": 14,
-      "share": 0.03886118270193821,
-      "inputTokens": 0,
-      "cachedInputTokens": 0,
-      "outputTokens": 0,
-      "cacheWriteTokens": 0,
-      "unknownBreakdownTokens": 558431672,
-      "estimatedInputUsd": 0,
-      "estimatedOutputUsd": 0,
-      "estimatedApiUsd": 0,
-      "pricingKnown": true
-    },
-    {
-      "key": "agy:gemini-4-neon-medium",
-      "provider": "agy",
-      "model": "gemini-4-neon-medium",
-      "tokens": 185914056,
-      "turns": 1453,
-      "share": 0.012937733404695518,
-      "inputTokens": 8361472,
-      "cachedInputTokens": 176190689,
-      "outputTokens": 1361895,
+      "tokens": 1118040291,
+      "turns": 4574,
+      "share": 0.04726149223327835,
+      "inputTokens": 5868283,
+      "cachedInputTokens": 1111081856,
+      "outputTokens": 1090152,
       "cacheWriteTokens": 0,
       "unknownBreakdownTokens": 0,
-      "estimatedInputUsd": null,
-      "estimatedOutputUsd": null,
-      "estimatedApiUsd": null,
-      "pricingKnown": false
-    },
-    {
-      "key": "codex:gpt-6-sol",
-      "provider": "codex",
-      "model": "gpt-6-sol",
-      "tokens": 181242992,
-      "turns": 7,
-      "share": 0.012612674707959482,
-      "inputTokens": 0,
-      "cachedInputTokens": 0,
-      "outputTokens": 0,
-      "cacheWriteTokens": 0,
-      "unknownBreakdownTokens": 181242992,
-      "estimatedInputUsd": 0,
-      "estimatedOutputUsd": 0,
-      "estimatedApiUsd": 0,
+      "estimatedInputUsd": 198.56898740000017,
+      "estimatedOutputUsd": 10.90152,
+      "estimatedApiUsd": 209.47050740000017,
       "pricingKnown": true
     },
     {
       "key": "agy:gemini-4-hydrogen-tiered-xhigh",
       "provider": "agy",
       "model": "gemini-4-hydrogen-tiered-xhigh",
-      "tokens": 144075495,
-      "turns": 622,
-      "share": 0.010026193740077093,
-      "inputTokens": 4677612,
-      "cachedInputTokens": 138459236,
-      "outputTokens": 938647,
+      "tokens": 889659086,
+      "turns": 3531,
+      "share": 0.037607424635517465,
+      "inputTokens": 32109137,
+      "cachedInputTokens": 853030536,
+      "outputTokens": 4519413,
       "cacheWriteTokens": 0,
       "unknownBreakdownTokens": 0,
-      "estimatedInputUsd": null,
-      "estimatedOutputUsd": null,
-      "estimatedApiUsd": null,
-      "pricingKnown": false
-    },
-    {
-      "key": "claude:claude-sonnet-5-5",
-      "provider": "claude",
-      "model": "claude-sonnet-5-5",
-      "tokens": 41091110,
-      "turns": 269,
-      "share": 0.002859524653063446,
-      "inputTokens": 546,
-      "cachedInputTokens": 38207755,
-      "outputTokens": 386044,
-      "cacheWriteTokens": 2496765,
-      "unknownBreakdownTokens": 0,
-      "estimatedInputUsd": 10.06378,
-      "estimatedOutputUsd": 3.86044,
-      "estimatedApiUsd": 13.92422,
+      "estimatedInputUsd": 112.14099570000036,
+      "estimatedOutputUsd": 33.8955975,
+      "estimatedApiUsd": 146.03659320000037,
       "pricingKnown": true
     },
     {
-      "key": "codex:gpt-5.6-sol",
-      "provider": "codex",
-      "model": "gpt-5.6-sol",
-      "tokens": 34014603,
-      "turns": 7,
-      "share": 0.0023670715111532847,
-      "inputTokens": 0,
-      "cachedInputTokens": 0,
-      "outputTokens": 0,
+      "key": "agy:gemini-4-neon-medium",
+      "provider": "agy",
+      "model": "gemini-4-neon-medium",
+      "tokens": 487071963,
+      "turns": 3001,
+      "share": 0.02058937229872348,
+      "inputTokens": 24879692,
+      "cachedInputTokens": 459495014,
+      "outputTokens": 2697257,
       "cacheWriteTokens": 0,
-      "unknownBreakdownTokens": 34014603,
-      "estimatedInputUsd": 0,
-      "estimatedOutputUsd": 0,
-      "estimatedApiUsd": 0,
+      "unknownBreakdownTokens": 0,
+      "estimatedInputUsd": 143.56332809999986,
+      "estimatedOutputUsd": 40.458855,
+      "estimatedApiUsd": 184.02218309999986,
+      "pricingKnown": true
+    },
+    {
+      "key": "codex:gpt-6.2-astra",
+      "provider": "codex",
+      "model": "gpt-6.2-astra",
+      "tokens": 430375291,
+      "turns": 2850,
+      "share": 0.018192706145499195,
+      "inputTokens": 5796683,
+      "cachedInputTokens": 423714944,
+      "outputTokens": 863664,
+      "cacheWriteTokens": 0,
+      "unknownBreakdownTokens": 0,
+      "estimatedInputUsd": 215.8594416000004,
+      "estimatedOutputUsd": 34.54656,
+      "estimatedApiUsd": 250.4060016000004,
       "pricingKnown": true
     },
     {
       "key": "agy:gemini-4-carbon-high",
       "provider": "agy",
       "model": "gemini-4-carbon-high",
-      "tokens": 20324669,
-      "turns": 72,
-      "share": 0.0014143909003882927,
-      "inputTokens": 573173,
-      "cachedInputTokens": 19621525,
-      "outputTokens": 129971,
+      "tokens": 383940495,
+      "turns": 1370,
+      "share": 0.01622982719724145,
+      "inputTokens": 20875532,
+      "cachedInputTokens": 361327448,
+      "outputTokens": 1737515,
+      "cacheWriteTokens": 0,
+      "unknownBreakdownTokens": 0,
+      "estimatedInputUsd": 155.76761759999977,
+      "estimatedOutputUsd": 34.7503,
+      "estimatedApiUsd": 190.51791759999978,
+      "pricingKnown": true
+    },
+    {
+      "key": "codex:codex-auto-review",
+      "provider": "codex",
+      "model": "codex-auto-review",
+      "tokens": 376371373,
+      "turns": 3377,
+      "share": 0.0159098673500916,
+      "inputTokens": 41148770,
+      "cachedInputTokens": 334874674,
+      "outputTokens": 347929,
+      "cacheWriteTokens": 0,
+      "unknownBreakdownTokens": 0,
+      "estimatedInputUsd": 93.29529675000019,
+      "estimatedOutputUsd": 3.47929,
+      "estimatedApiUsd": 96.7745867500002,
+      "pricingKnown": true
+    },
+    {
+      "key": "agy:gemini-4-neon-high",
+      "provider": "agy",
+      "model": "gemini-4-neon-high",
+      "tokens": 301930451,
+      "turns": 1209,
+      "share": 0.012763121132391041,
+      "inputTokens": 9988876,
+      "cachedInputTokens": 290233676,
+      "outputTokens": 1707899,
+      "cacheWriteTokens": 0,
+      "unknownBreakdownTokens": 0,
+      "estimatedInputUsd": 73.50167940000009,
+      "estimatedOutputUsd": 25.618485,
+      "estimatedApiUsd": 99.12016440000008,
+      "pricingKnown": true
+    },
+    {
+      "key": "agy:gemini-4-carbon-medium",
+      "provider": "agy",
+      "model": "gemini-4-carbon-medium",
+      "tokens": 86537355,
+      "turns": 288,
+      "share": 0.0036580833125100243,
+      "inputTokens": 3242869,
+      "cachedInputTokens": 83073099,
+      "outputTokens": 221387,
+      "cacheWriteTokens": 0,
+      "unknownBreakdownTokens": 0,
+      "estimatedInputUsd": 29.58609579999999,
+      "estimatedOutputUsd": 4.42774,
+      "estimatedApiUsd": 34.01383579999999,
+      "pricingKnown": true
+    },
+    {
+      "key": "claude:claude-sonnet-5-5",
+      "provider": "claude",
+      "model": "claude-sonnet-5-5",
+      "tokens": 75506067,
+      "turns": 370,
+      "share": 0.0031917717347146077,
+      "inputTokens": 750,
+      "cachedInputTokens": 71725298,
+      "outputTokens": 461589,
+      "cacheWriteTokens": 3318430,
+      "unknownBreakdownTokens": 0,
+      "estimatedInputUsd": 15.470104800000005,
+      "estimatedOutputUsd": 4.61589,
+      "estimatedApiUsd": 20.085994800000005,
+      "pricingKnown": true
+    },
+    {
+      "key": "agy:gemini-flash-worker-agy",
+      "provider": "agy",
+      "model": "gemini-flash-worker-agy",
+      "tokens": 31405894,
+      "turns": 96,
+      "share": 0.0013275813289631824,
+      "inputTokens": 1395098,
+      "cachedInputTokens": 29907732,
+      "outputTokens": 103064,
       "cacheWriteTokens": 0,
       "unknownBreakdownTokens": 0,
       "estimatedInputUsd": null,
@@ -315,21 +339,55 @@
       "pricingKnown": false
     },
     {
-      "key": "claude:claude-fable-5-2",
-      "provider": "claude",
-      "model": "claude-fable-5-2",
-      "tokens": 11377758,
-      "turns": 60,
-      "share": 0.0007917766032017594,
-      "inputTokens": 148,
-      "cachedInputTokens": 11013269,
-      "outputTokens": 81125,
-      "cacheWriteTokens": 283216,
+      "key": "agy:gemini-pro-orchestrator-neon",
+      "provider": "agy",
+      "model": "gemini-pro-orchestrator-neon",
+      "tokens": 10410489,
+      "turns": 32,
+      "share": 0.00044006933290218045,
+      "inputTokens": 416368,
+      "cachedInputTokens": 9960659,
+      "outputTokens": 33462,
+      "cacheWriteTokens": 0,
       "unknownBreakdownTokens": 0,
       "estimatedInputUsd": null,
       "estimatedOutputUsd": null,
       "estimatedApiUsd": null,
       "pricingKnown": false
+    },
+    {
+      "key": "codex:gpt-5.6-luna",
+      "provider": "codex",
+      "model": "gpt-5.6-luna",
+      "tokens": 5698967,
+      "turns": 52,
+      "share": 0.00024090516842403278,
+      "inputTokens": 362875,
+      "cachedInputTokens": 5319296,
+      "outputTokens": 16796,
+      "cacheWriteTokens": 0,
+      "unknownBreakdownTokens": 0,
+      "estimatedInputUsd": 0.17896092,
+      "estimatedOutputUsd": 0.0201552,
+      "estimatedApiUsd": 0.19911612,
+      "pricingKnown": true
+    },
+    {
+      "key": "agy:gemini-4-hydrogen-tiered-high",
+      "provider": "agy",
+      "model": "gemini-4-hydrogen-tiered-high",
+      "tokens": 5135521,
+      "turns": 66,
+      "share": 0.00021708733380104803,
+      "inputTokens": 409493,
+      "cachedInputTokens": 4679478,
+      "outputTokens": 46550,
+      "cacheWriteTokens": 0,
+      "unknownBreakdownTokens": 0,
+      "estimatedInputUsd": 0.96520035,
+      "estimatedOutputUsd": 0.349125,
+      "estimatedApiUsd": 1.31432535,
+      "pricingKnown": true
     },
     {
       "key": "claude:claude-fable-5-1",
@@ -337,7 +395,7 @@
       "model": "claude-fable-5-1",
       "tokens": 4006833,
       "turns": 35,
-      "share": 0.0002788349534536343,
+      "share": 0.0001693757445361541,
       "inputTokens": 400,
       "cachedInputTokens": 3555892,
       "outputTokens": 25153,
@@ -349,15 +407,32 @@
       "pricingKnown": true
     },
     {
-      "key": "agy:gemini-4-hydrogen-tiered-high",
+      "key": "claude:claude-haiku-5-5",
+      "provider": "claude",
+      "model": "claude-haiku-5-5",
+      "tokens": 784644,
+      "turns": 35,
+      "share": 0.00003316825575106976,
+      "inputTokens": 76,
+      "cachedInputTokens": 417087,
+      "outputTokens": 36418,
+      "cacheWriteTokens": 331063,
+      "unknownBreakdownTokens": 0,
+      "estimatedInputUsd": 0.045561345,
+      "estimatedOutputUsd": 0.018209,
+      "estimatedApiUsd": 0.063770345,
+      "pricingKnown": true
+    },
+    {
+      "key": "agy:gemini-3.8-flash-low",
       "provider": "agy",
-      "model": "gemini-4-hydrogen-tiered-high",
-      "tokens": 1827227,
-      "turns": 26,
-      "share": 0.00012715647382714073,
-      "inputTokens": 134601,
-      "cachedInputTokens": 1669707,
-      "outputTokens": 22919,
+      "model": "gemini-3.8-flash-low",
+      "tokens": 129733,
+      "turns": 3,
+      "share": 0.00000548403775897545,
+      "inputTokens": 47729,
+      "cachedInputTokens": 81326,
+      "outputTokens": 678,
       "cacheWriteTokens": 0,
       "unknownBreakdownTokens": 0,
       "estimatedInputUsd": null,
@@ -366,229 +441,415 @@
       "pricingKnown": false
     },
     {
-      "key": "codex:gpt-6.1-terra",
-      "provider": "codex",
-      "model": "gpt-6.1-terra",
-      "tokens": 36861,
-      "turns": 1,
-      "share": 0.0000025651518841075765,
-      "inputTokens": 0,
-      "cachedInputTokens": 0,
-      "outputTokens": 0,
+      "key": "agy:gemini-4-argon-medium",
+      "provider": "agy",
+      "model": "gemini-4-argon-medium",
+      "tokens": 70041,
+      "turns": 2,
+      "share": 0.0000029607539228754403,
+      "inputTokens": 39508,
+      "cachedInputTokens": 26577,
+      "outputTokens": 3956,
       "cacheWriteTokens": 0,
-      "unknownBreakdownTokens": 36861,
-      "estimatedInputUsd": 0,
-      "estimatedOutputUsd": 0,
-      "estimatedApiUsd": 0,
+      "unknownBreakdownTokens": 0,
+      "estimatedInputUsd": null,
+      "estimatedOutputUsd": null,
+      "estimatedApiUsd": null,
+      "pricingKnown": false
+    },
+    {
+      "key": "agy:gemini-4-neon-low",
+      "provider": "agy",
+      "model": "gemini-4-neon-low",
+      "tokens": 37829,
+      "turns": 3,
+      "share": 0.0000015990971023893867,
+      "inputTokens": 16948,
+      "cachedInputTokens": 20689,
+      "outputTokens": 192,
+      "cacheWriteTokens": 0,
+      "unknownBreakdownTokens": 0,
+      "estimatedInputUsd": 0.05394735,
+      "estimatedOutputUsd": 0.00288,
+      "estimatedApiUsd": 0.05682735,
       "pricingKnown": true
     },
     {
-      "key": "claude:claude-haiku-5-5",
-      "provider": "claude",
-      "model": "claude-haiku-5-5",
-      "tokens": 22358,
-      "turns": 3,
-      "share": 0.000001555890123026429,
-      "inputTokens": 6,
-      "cachedInputTokens": 12220,
-      "outputTokens": 1379,
-      "cacheWriteTokens": 8753,
+      "key": "agy:gemini-3.5-flash-lite",
+      "provider": "agy",
+      "model": "gemini-3.5-flash-lite",
+      "tokens": 6123,
+      "turns": 1,
+      "share": 2.588297749855987e-7,
+      "inputTokens": 6055,
+      "cachedInputTokens": 0,
+      "outputTokens": 68,
+      "cacheWriteTokens": 0,
       "unknownBreakdownTokens": 0,
-      "estimatedInputUsd": 0.001216925,
-      "estimatedOutputUsd": 0.0006895,
-      "estimatedApiUsd": 0.001906425,
-      "pricingKnown": true
+      "estimatedInputUsd": null,
+      "estimatedOutputUsd": null,
+      "estimatedApiUsd": null,
+      "pricingKnown": false
     }
   ],
   "daily": [
     {
       "period": "Day 1",
-      "tokens": 79929657,
-      "turns": 231
+      "tokens": 370969036,
+      "turns": 2328
     },
     {
       "period": "Day 2",
-      "tokens": 318843444,
-      "turns": 609
+      "tokens": 480056372,
+      "turns": 2806
     },
     {
       "period": "Day 3",
-      "tokens": 14270171,
-      "turns": 85
+      "tokens": 106328896,
+      "turns": 639
     },
     {
       "period": "Day 4",
-      "tokens": 749649433,
-      "turns": 5547
+      "tokens": 23357216,
+      "turns": 85
     },
     {
       "period": "Day 5",
-      "tokens": 3887760939,
-      "turns": 22795
+      "tokens": 1207816343,
+      "turns": 6800
     },
     {
       "period": "Day 6",
-      "tokens": 264287006,
-      "turns": 1401
+      "tokens": 1018741133,
+      "turns": 5347
+    },
+    {
+      "period": "Day 7",
+      "tokens": 2834594463,
+      "turns": 15516
     }
   ],
   "dailyByModel": [
     {
-      "key": "claude:claude-opus-5-5",
-      "model": "claude-opus-5-5",
-      "date": "2026-11-24",
+      "key": "codex:codex-auto-review",
+      "model": "codex-auto-review",
+      "date": "2026-12-18",
       "period": "Day 1",
-      "tokens": 79929657
+      "tokens": 15366924
     },
     {
-      "key": "claude:claude-opus-5-5",
-      "model": "claude-opus-5-5",
-      "date": "2026-11-25",
-      "period": "Day 2",
-      "tokens": 318843444
-    },
-    {
-      "key": "claude:claude-opus-5-5",
-      "model": "claude-opus-5-5",
-      "date": "2026-11-26",
-      "period": "Day 3",
-      "tokens": 14270171
-    },
-    {
-      "key": "claude:claude-fable-5-1",
-      "model": "claude-fable-5-1",
-      "date": "2026-11-28",
-      "period": "Day 4",
-      "tokens": 3409247
-    },
-    {
-      "key": "claude:claude-haiku-5-5",
-      "model": "claude-haiku-5-5",
-      "date": "2026-11-28",
-      "period": "Day 4",
-      "tokens": 22358
-    },
-    {
-      "key": "claude:claude-opus-5-5",
-      "model": "claude-opus-5-5",
-      "date": "2026-11-28",
-      "period": "Day 4",
-      "tokens": 746217828
-    },
-    {
-      "key": "agy:gemini-4-hydrogen-tiered-high",
-      "model": "gemini-4-hydrogen-tiered-high",
-      "date": "2026-11-29",
-      "period": "Day 5",
-      "tokens": 17488
+      "key": "codex:gpt-6.3-astra",
+      "model": "gpt-6.3-astra",
+      "date": "2026-12-18",
+      "period": "Day 1",
+      "tokens": 355602112
     },
     {
       "key": "agy:gemini-4-neon-medium",
       "model": "gemini-4-neon-medium",
-      "date": "2026-11-29",
-      "period": "Day 5",
-      "tokens": 87836953
+      "date": "2026-12-19",
+      "period": "Day 2",
+      "tokens": 29360466
     },
     {
-      "key": "claude:claude-fable-5-1",
-      "model": "claude-fable-5-1",
-      "date": "2026-11-29",
-      "period": "Day 5",
-      "tokens": 597586
+      "key": "agy:gemini-4-neon-xhigh",
+      "model": "gemini-4-neon-xhigh",
+      "date": "2026-12-19",
+      "period": "Day 2",
+      "tokens": 56106534
     },
     {
       "key": "claude:claude-fable-5-2",
       "model": "claude-fable-5-2",
-      "date": "2026-11-29",
-      "period": "Day 5",
-      "tokens": 11377758
+      "date": "2026-12-19",
+      "period": "Day 2",
+      "tokens": 57950492
     },
     {
       "key": "claude:claude-opus-5-5",
       "model": "claude-opus-5-5",
-      "date": "2026-11-29",
-      "period": "Day 5",
-      "tokens": 3746840044
+      "date": "2026-12-19",
+      "period": "Day 2",
+      "tokens": 34530762
     },
     {
-      "key": "claude:claude-sonnet-5-5",
-      "model": "claude-sonnet-5-5",
-      "date": "2026-11-29",
-      "period": "Day 5",
-      "tokens": 41091110
+      "key": "codex:codex-auto-review",
+      "model": "codex-auto-review",
+      "date": "2026-12-19",
+      "period": "Day 2",
+      "tokens": 18651611
     },
     {
-      "key": "agy:gemini-4-carbon-high",
-      "model": "gemini-4-carbon-high",
-      "date": "2026-11-30",
-      "period": "Day 6",
-      "tokens": 20324669
-    },
-    {
-      "key": "agy:gemini-4-hydrogen-tiered-high",
-      "model": "gemini-4-hydrogen-tiered-high",
-      "date": "2026-11-30",
-      "period": "Day 6",
-      "tokens": 1809739
-    },
-    {
-      "key": "agy:gemini-4-hydrogen-tiered-xhigh",
-      "model": "gemini-4-hydrogen-tiered-xhigh",
-      "date": "2026-11-30",
-      "period": "Day 6",
-      "tokens": 144075495
+      "key": "codex:gpt-6.3-astra",
+      "model": "gpt-6.3-astra",
+      "date": "2026-12-19",
+      "period": "Day 2",
+      "tokens": 283456507
     },
     {
       "key": "agy:gemini-4-neon-medium",
       "model": "gemini-4-neon-medium",
-      "date": "2026-11-30",
+      "date": "2026-12-20",
+      "period": "Day 3",
+      "tokens": 2919201
+    },
+    {
+      "key": "agy:gemini-4-neon-xhigh",
+      "model": "gemini-4-neon-xhigh",
+      "date": "2026-12-20",
+      "period": "Day 3",
+      "tokens": 6310655
+    },
+    {
+      "key": "claude:claude-fable-5-2",
+      "model": "claude-fable-5-2",
+      "date": "2026-12-20",
+      "period": "Day 3",
+      "tokens": 10717084
+    },
+    {
+      "key": "codex:codex-auto-review",
+      "model": "codex-auto-review",
+      "date": "2026-12-20",
+      "period": "Day 3",
+      "tokens": 8048248
+    },
+    {
+      "key": "codex:gpt-6.3-astra",
+      "model": "gpt-6.3-astra",
+      "date": "2026-12-20",
+      "period": "Day 3",
+      "tokens": 78333708
+    },
+    {
+      "key": "agy:gemini-4-neon-medium",
+      "model": "gemini-4-neon-medium",
+      "date": "2026-12-21",
+      "period": "Day 4",
+      "tokens": 12470058
+    },
+    {
+      "key": "agy:gemini-4-neon-xhigh",
+      "model": "gemini-4-neon-xhigh",
+      "date": "2026-12-21",
+      "period": "Day 4",
+      "tokens": 10887158
+    },
+    {
+      "key": "agy:gemini-4-hydrogen-tiered-high",
+      "model": "gemini-4-hydrogen-tiered-high",
+      "date": "2026-12-22",
+      "period": "Day 5",
+      "tokens": 30126
+    },
+    {
+      "key": "agy:gemini-4-neon-medium",
+      "model": "gemini-4-neon-medium",
+      "date": "2026-12-22",
+      "period": "Day 5",
+      "tokens": 14641939
+    },
+    {
+      "key": "agy:gemini-4-neon-xhigh",
+      "model": "gemini-4-neon-xhigh",
+      "date": "2026-12-22",
+      "period": "Day 5",
+      "tokens": 45569767
+    },
+    {
+      "key": "claude:claude-haiku-5-5",
+      "model": "claude-haiku-5-5",
+      "date": "2026-12-22",
+      "period": "Day 5",
+      "tokens": 171032
+    },
+    {
+      "key": "claude:claude-opus-5-6",
+      "model": "claude-opus-5-6",
+      "date": "2026-12-22",
+      "period": "Day 5",
+      "tokens": 740571086
+    },
+    {
+      "key": "codex:codex-auto-review",
+      "model": "codex-auto-review",
+      "date": "2026-12-22",
+      "period": "Day 5",
+      "tokens": 40869877
+    },
+    {
+      "key": "codex:gpt-6.3-astra",
+      "model": "gpt-6.3-astra",
+      "date": "2026-12-22",
+      "period": "Day 5",
+      "tokens": 365962516
+    },
+    {
+      "key": "agy:gemini-4-neon-low",
+      "model": "gemini-4-neon-low",
+      "date": "2026-12-23",
       "period": "Day 6",
-      "tokens": 98077103
+      "tokens": 37829
+    },
+    {
+      "key": "agy:gemini-4-neon-medium",
+      "model": "gemini-4-neon-medium",
+      "date": "2026-12-23",
+      "period": "Day 6",
+      "tokens": 3853187
+    },
+    {
+      "key": "agy:gemini-4-neon-xhigh",
+      "model": "gemini-4-neon-xhigh",
+      "date": "2026-12-23",
+      "period": "Day 6",
+      "tokens": 30477312
+    },
+    {
+      "key": "claude:claude-opus-5-6",
+      "model": "claude-opus-5-6",
+      "date": "2026-12-23",
+      "period": "Day 6",
+      "tokens": 660859930
+    },
+    {
+      "key": "codex:codex-auto-review",
+      "model": "codex-auto-review",
+      "date": "2026-12-23",
+      "period": "Day 6",
+      "tokens": 23027871
+    },
+    {
+      "key": "codex:gpt-6.3-astra",
+      "model": "gpt-6.3-astra",
+      "date": "2026-12-23",
+      "period": "Day 6",
+      "tokens": 300485004
+    },
+    {
+      "key": "agy:gemini-3.5-flash-lite",
+      "model": "gemini-3.5-flash-lite",
+      "date": "2026-12-24",
+      "period": "Day 7",
+      "tokens": 6123
+    },
+    {
+      "key": "agy:gemini-4-hydrogen-tiered-high",
+      "model": "gemini-4-hydrogen-tiered-high",
+      "date": "2026-12-24",
+      "period": "Day 7",
+      "tokens": 12415
+    },
+    {
+      "key": "agy:gemini-4-neon-high",
+      "model": "gemini-4-neon-high",
+      "date": "2026-12-24",
+      "period": "Day 7",
+      "tokens": 557320
+    },
+    {
+      "key": "agy:gemini-4-neon-medium",
+      "model": "gemini-4-neon-medium",
+      "date": "2026-12-24",
+      "period": "Day 7",
+      "tokens": 11822056
+    },
+    {
+      "key": "agy:gemini-4-neon-xhigh",
+      "model": "gemini-4-neon-xhigh",
+      "date": "2026-12-24",
+      "period": "Day 7",
+      "tokens": 440344187
+    },
+    {
+      "key": "claude:claude-haiku-5-5",
+      "model": "claude-haiku-5-5",
+      "date": "2026-12-24",
+      "period": "Day 7",
+      "tokens": 401070
+    },
+    {
+      "key": "claude:claude-opus-5-6",
+      "model": "claude-opus-5-6",
+      "date": "2026-12-24",
+      "period": "Day 7",
+      "tokens": 722063375
+    },
+    {
+      "key": "codex:codex-auto-review",
+      "model": "codex-auto-review",
+      "date": "2026-12-24",
+      "period": "Day 7",
+      "tokens": 31935417
+    },
+    {
+      "key": "codex:gpt-6.3-astra",
+      "model": "gpt-6.3-astra",
+      "date": "2026-12-24",
+      "period": "Day 7",
+      "tokens": 1627452500
     }
   ],
   "pacing": {
     "fiveHour": {
       "status": "unset",
-      "usedTokens": 283468142,
-      "projectedTokens": 728806845,
-      "measuredTokensPerHour": 145761369,
+      "usedTokens": 608167622,
+      "projectedTokens": 789379340,
+      "measuredTokensPerHour": 157875868,
       "hasLocalBudget": false
     },
     "weekly": {
       "status": "unset",
-      "usedTokens": 5314740650,
-      "projectedTokens": 24487909992,
-      "measuredTokensPerHour": 145761369,
+      "usedTokens": 6655285543,
+      "projectedTokens": 26523145824,
+      "measuredTokensPerHour": 157875868,
       "hasLocalBudget": false
     }
   },
-  "observedLimits": [],
+  "observedLimits": [
+    {
+      "limitId": "codex:10080:1",
+      "windowMinutes": 10080,
+      "usedPercent": 19,
+      "projectedPercent": null,
+      "status": "observed",
+      "resetKnown": true
+    },
+    {
+      "limitId": "codex:window:2",
+      "windowMinutes": 0,
+      "usedPercent": 0,
+      "projectedPercent": null,
+      "status": "stale",
+      "resetKnown": true
+    }
+  ],
   "subagents": {
-    "tokens": 9407604830,
-    "share": 0.65467391700209,
-    "sessions": 722
+    "tokens": 11751488147,
+    "share": 0.4967556806849487,
+    "sessions": 1132
   },
   "speedStats": {
-    "fastTokens": 0,
+    "fastTokens": 6350594410,
     "ultrafastTokens": 0,
-    "standardTokens": 4962599203,
-    "unknownSpeedTokens": 9407310130,
-    "fastShare": 0,
-    "fastTurns": 0,
+    "standardTokens": 13258760891,
+    "unknownSpeedTokens": 4047119308,
+    "fastShare": 0.2684505834011271,
+    "fastTurns": 43361,
     "ultrafastTurns": 0,
     "byProvider": {
       "claude": {
         "fastTokens": 0,
         "ultrafastTokens": 0,
-        "standardTokens": 4962599203,
+        "standardTokens": 10368202126,
         "fastTurns": 0,
         "ultrafastTurns": 0
       },
       "codex": {
-        "fastTokens": 0,
+        "fastTokens": 6350594410,
         "ultrafastTokens": 0,
-        "standardTokens": 0,
-        "fastTurns": 0,
+        "standardTokens": 2890558765,
+        "fastTurns": 43361,
         "ultrafastTurns": 0
       },
       "agy": {
@@ -601,12 +862,12 @@
     }
   },
   "swarmStats": {
-    "swarmCount": 2,
-    "swarmWorkerSessions": 9,
-    "swarmWorkerTokens": 70261443,
-    "swarmShareOfAgy": 0.1995261949383652,
-    "subagentTokens": 101172860,
-    "totalAgyTokens": 352141447
+    "swarmCount": 4,
+    "swarmWorkerSessions": 41,
+    "swarmWorkerTokens": 1125330249,
+    "swarmShareOfAgy": 0.2780570977424716,
+    "subagentTokens": 1367548640,
+    "totalAgyTokens": 4047119308
   },
   "workflow": [
     {
@@ -617,31 +878,45 @@
         "Use the smallest available model tier for file discovery and inventory.",
         "Keep any existing search or code-navigation skill scoped to named paths; AI Spend does not install skills automatically."
       ]
+    },
+    {
+      "title": "Review from a compact handoff",
+      "target": "Workflow / review",
+      "detail": "Most observed usage is input/context. Preserve decisions and test evidence, not the entire thread.",
+      "steps": [
+        "Summarize changed files, risks, and the failing or passing command before review.",
+        "Choose a stronger model only for the decision or review that needs it; do not assume the dashboard can switch models for you."
+      ]
     }
   ],
   "insights": [
     {
       "severity": "high",
       "title": "Subagent token share",
-      "detail": "722 subagent sessions used 9.41B tokens (65% of range, ~$1748.48)."
+      "detail": "1132 subagent sessions used 11.75B tokens (50% of range, ~$4742.61)."
     },
     {
       "severity": "high",
       "title": "24 hour burn pace",
-      "detail": "3.45B tokens in the last 24 hours, about 143.6M tokens/hour on average."
+      "detail": "3.47B tokens in the last 24 hours, about 144.4M tokens/hour on average."
     },
     {
       "severity": "high",
       "title": "Claude burn is mostly context",
       "detail": "Over 90% of Claude tokens are input or cached context. Long conversations and repeated context reads are likely limit drivers."
+    },
+    {
+      "severity": "info",
+      "title": "Codex cache reuse",
+      "detail": "98% of Codex input tokens were cached in this range."
     }
   ],
   "recommendations": [
     {
       "severity": "high",
       "title": "Trim subagent fan-out",
-      "target": "722 subagent sessions (65% of tokens)",
-      "detail": "Subagents consumed 9.41B tokens in this range. Each spawned subagent builds its own context window.",
+      "target": "1132 subagent sessions (50% of tokens)",
+      "detail": "Subagents consumed 11.75B tokens in this range. Each spawned subagent builds its own context window.",
       "steps": [
         "Keep routine multi-file changes with one implementation owner.",
         "Pass subagents exact file paths and line ranges instead of letting every worker search the repo.",
@@ -651,7 +926,7 @@
     {
       "severity": "info",
       "title": "Step down from frontier models after planning",
-      "target": "6.08B frontier (Astra / Sol / Fable / Opus) tokens",
+      "target": "19.62B frontier (Astra / Sol / Fable / Opus) tokens",
       "detail": "GPT-6 Astra, GPT-6.1 Sol, Claude Fable 5.1, and Opus 5.5 are best spent on ambiguity and review. Once scope is clear, execute on Terra, Luna, Sonnet 5.5, or Haiku 5.5.",
       "steps": [
         "Ask Sol or Opus 5.5 for the write set, risks, and acceptance criteria.",
